@@ -17,3 +17,30 @@ docs/TRE-MVP.docx
 *.swp
 .idea/
 .vscode/
+
+# Terraform
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfstate.backup
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.tfvars
+!*.tfvars.example
+!**/dev.tfvars
+assignment-2/
+assignment-2/**
+presentation/
+presentation_nodes.md
+assignement.pdf
+TRE_User_Group_List_and_User_Matrix.pdf
+User Persona Worksheet  - TRE Team.pdf
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*

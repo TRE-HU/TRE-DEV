@@ -1,0 +1,71 @@
+name: App (Hello World to AWS DEV)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: app-dev
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hello World page test
+        run: node hello-world/hello.test.js
+
+  deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          audience: sts.amazonaws.com
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: login
+      - name: Build and push image
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          IMAGE="${{ vars.ECR_REPOSITORY }}"
+          if [ -z "$IMAGE" ]; then
+            echo "Set GitHub Environment variable ECR_REPOSITORY to the Terraform output ecr_repository_url"
+            exit 1
+          fi
+          docker build --build-arg GIT_SHA="$SHA" -t "$IMAGE:$SHA" -t "$IMAGE:dev" .
+          docker push "$IMAGE:$SHA"
+          docker push "$IMAGE:dev"
+      - name: Deploy to EC2 over SSM
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          IMAGE: ${{ vars.ECR_REPOSITORY }}
+          SHA: ${{ github.sha }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          COMMANDS=$(cat <<EOF
+          set -eux
+          aws ecr get-login-password --region ${REGION} | docker login --username AWS --password-stdin ${IMAGE%/*}
+          docker rm -f tre-bootstrap tre-app || true
+          docker pull ${IMAGE}:${SHA}
+          docker run -d --name tre-app --restart unless-stopped -p 80:80 ${IMAGE}:${SHA}
+          EOF
+          )
+          aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=$COMMANDS"

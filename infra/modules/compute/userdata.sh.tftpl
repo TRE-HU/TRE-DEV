@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euxo pipefail
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user
+mkdir -p /opt/tre
+cat > /opt/tre/compose.yaml <<'YAML'
+services:
+  app:
+    image: nginx:1.27-alpine
+    container_name: tre-app
+    ports:
+      - "80:80"
+    restart: unless-stopped
+  postgres:
+    image: postgres:16-alpine
+    container_name: tre-postgres
+    environment:
+      POSTGRES_DB: tre
+      POSTGRES_USER: tre
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    restart: unless-stopped
+  minio:
+    image: minio/minio:latest
+    container_name: tre-minio
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: treminio
+      MINIO_ROOT_PASSWORD: ${minio_password}
+    volumes:
+      - miniodata:/data
+    expose:
+      - "9000"
+    restart: unless-stopped
+volumes:
+  pgdata:
+  miniodata:
+YAML
+# Placeholder page until the main-branch pipeline deploys the SHA-tagged image.
+mkdir -p /opt/tre/www
+cat > /opt/tre/www/index.html <<EOF
+<!DOCTYPE html><html><body>
+<h1>Hello World</h1>
+<p>Global Health TRE — ${environment}</p>
+<p>Waiting for the app pipeline to deploy a commit SHA from ECR ${ecr_repository_url}.</p>
+</body></html>
+EOF
+docker run -d --name tre-bootstrap --restart unless-stopped -p 80:80 -v /opt/tre/www:/usr/share/nginx/html:ro nginx:1.27-alpine
+docker compose -f /opt/tre/compose.yaml up -d postgres minio || true
+echo "${project}-${environment} ready" >/opt/tre/READY
