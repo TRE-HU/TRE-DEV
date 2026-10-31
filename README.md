@@ -34,18 +34,20 @@ Tags on every resource: `project=ghtre`, `environment=dev|qa|prod`.
 
 In **IAM Identity Center**, create a user `eric@alchangroup.com` and assign **AdministratorAccess** on **tre-dev**, **tre-qa**, and **tre-prod**. Do not use the root user for daily work.
 
-## Architecture → Terraform
+## Architecture → Terraform (Part 3)
+
+Terraform lives in `infra/`: reusable `modules/` and `environments/dev/` (root + `dev.tfvars`). It is applied from the **infrastructure** branch. No resource in tre-dev is created by clicking in the console.
 
 | Architecture (B2 / C) | Terraform | Dev sizing |
 |---|---|---|
-| User → TRE app (HTTPS) | `modules/compute` EC2 + EIP, SG port 80 | t3.micro, one AZ |
-| TRE application (modular monolith) | `modules/compute` + `modules/registry` (ECR image) | 1 container |
-| Kubernetes Deployment/Service | Docker Compose on the VM (cost scale-down) | 1 node |
-| PostgreSQL metadata + audit | `modules/database` → `postgres:16-alpine` on the VM | 1 container, not public |
-| Object storage / WORM vault | `modules/objectstore` → MinIO on the VM | 1 container, not public |
+| User → TRE app (HTTP, no custom domain) | `modules/compute` `aws_instance` + `aws_eip`, SG port 80 | t3.micro, one AZ |
+| TRE application (modular monolith) | `modules/compute` + `modules/registry` (`aws_ecr_repository`) | 1 container |
+| Kubernetes Deployment/Service | Docker Compose on the VM (cost scale-down from k3s/EKS) | 1 node |
+| PostgreSQL metadata + audit | `modules/database` (`terraform_data.postgres` + compose) → `postgres:16-alpine` on the VM | 1 container, volume, not public |
+| Object storage / WORM vault | `modules/objectstore` (`terraform_data.minio` + compose) → MinIO on the VM | 1 container, volume, not public |
 | Network / trust boundary | `modules/network` VPC + public subnet + SG | 10.0.0.0/16 |
-| GitHub Actions → AWS | `modules/oidc` IAM role (no access keys) | trust limited to `TRE-HU/TRE-DEV` |
-| Terraform remote state | `infra/bootstrap` S3 + lockfile | `ghtre-dev-tfstate` |
+| GitHub Actions → AWS | `modules/oidc` IAM OIDC provider + role (no access keys) | trust limited to `TRE-HU/TRE-DEV` |
+| Terraform remote state | `infra/bootstrap` S3 + `use_lockfile` | `ghtre-dev-tfstate` |
 
 ## Pipelines (AWS)
 
@@ -56,25 +58,37 @@ TRE-HU/DEV
 TRE-HU/QA, TRE-HU/PROD   created only; no deploy in this assignment
 ```
 
-Hello World URL is the Terraform output `hello_world_url` (`http://<elastic-ip>/`). No custom domain.
+Hello World URL (live placeholder until the app pipeline deploys a SHA): **http://3.235.215.109/**
 
-## Local terraform plan (no apply required)
+| Output | Value |
+|---|---|
+| `hello_world_url` | http://3.235.215.109/ |
+| `instance_id` | `i-0ef47dd26bb86bec6` |
+| `ecr_repository_url` | `599095357594.dkr.ecr.us-east-1.amazonaws.com/ghtre-dev-app` |
+| `github_actions_role_arn` | `arn:aws:iam::599095357594:role/ghtre-dev-github` |
 
-AWS SSO on this laptop is currently expired. After `aws sso login`:
+## Local terraform plan (Part 3)
+
+Sign into the **tre-dev** account (`599095357594`), not the management account:
 
 ```bash
+export AWS_PROFILE=tre-dev
+aws sts get-caller-identity   # Account must be 599095357594
+
 cd infra/bootstrap
 terraform init
-terraform apply   # creates ghtre-dev-tfstate only
+terraform apply               # creates ghtre-dev-tfstate (once)
 
 cd ../environments/dev
 terraform init
 terraform fmt -check -recursive ../..
 terraform validate
 terraform plan -var-file=dev.tfvars
+terraform apply -var-file=dev.tfvars
+terraform plan -var-file=dev.tfvars   # must show no changes
 ```
 
-A second plan after a successful apply should be empty.
+Hello World URL is the output `hello_world_url` (`http://<elastic-ip>/`). No passwords, keys, or tokens are in `.tf` or `.tfvars`; MinIO’s password is a `random_password` kept in remote state.
 
 ## What this assignment is not
 

@@ -74,7 +74,8 @@ resource "aws_instance" "app" {
     ecr_repository_url = var.ecr_repository_url
     environment        = var.environment
     project            = var.project
-    minio_password     = var.minio_password
+    postgres_compose   = var.postgres_compose
+    minio_compose      = var.minio_compose
   })
   root_block_device {
     volume_size = 8

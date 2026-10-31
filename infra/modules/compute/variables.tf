@@ -24,7 +24,13 @@ variable "ecr_repository_url" {
   description = "ECR repo that receives Hello World images tagged with the git SHA."
 }
 
-variable "minio_password" {
-  type      = string
-  sensitive = true
+variable "postgres_compose" {
+  type        = string
+  description = "Docker Compose fragment from modules/database."
+}
+
+variable "minio_compose" {
+  type        = string
+  description = "Docker Compose fragment from modules/objectstore."
+  sensitive   = true
 }
