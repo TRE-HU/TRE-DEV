@@ -29,6 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: dev
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
