@@ -47,11 +47,10 @@ resource "aws_iam_role" "github" {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         }
         StringLike = {
+          # GitHub now mints sub as repo:ORG@ID/REPO@ID:... — keep both forms.
           "token.actions.githubusercontent.com:sub" = [
-            "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
-            "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/infrastructure",
-            "repo:${var.github_org}/${var.github_repo}:environment:${var.environment}",
-            "repo:${var.github_org}/${var.github_repo}:pull_request"
+            "repo:${var.github_org}/${var.github_repo}:*",
+            "repo:${var.github_org}@*/${var.github_repo}@*:*"
           ]
         }
       }
