@@ -21,7 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Hello World page test
-        run: node hello-world/hello.test.js
+        run: |
+          node hello-world/hello.test.js
+          python3 hello-world/hello_test.py
 
   deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -29,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: dev
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
@@ -42,6 +47,7 @@ jobs:
         env:
           SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           IMAGE="${{ vars.ECR_REPOSITORY }}"
           if [ -z "$IMAGE" ]; then
             echo "Set GitHub Environment variable ECR_REPOSITORY to the Terraform output ecr_repository_url"
@@ -57,15 +63,72 @@ jobs:
           SHA: ${{ github.sha }}
           REGION: ${{ vars.AWS_REGION }}
         run: |
-          COMMANDS=$(cat <<EOF
-          set -eux
-          aws ecr get-login-password --region ${REGION} | docker login --username AWS --password-stdin ${IMAGE%/*}
-          docker rm -f tre-bootstrap tre-app || true
-          docker pull ${IMAGE}:${SHA}
-          docker run -d --name tre-app --restart unless-stopped -p 80:80 ${IMAGE}:${SHA}
-          EOF
+          set -euo pipefail
+          if [ -z "$INSTANCE_ID" ] || [ -z "$IMAGE" ]; then
+            echo "Set GitHub Environment variables EC2_INSTANCE_ID and ECR_REPOSITORY"
+            exit 1
+          fi
+          REGISTRY="${IMAGE%%/*}"
+          PARAMS=$(python3 - <<'PY'
+          import json, os
+          image = os.environ["IMAGE"]
+          sha = os.environ["SHA"]
+          region = os.environ["REGION"]
+          registry = image.split("/", 1)[0]
+          commands = [
+              "set -euxo pipefail",
+              f"aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin {registry}",
+              "docker rm -f tre-bootstrap tre-app || true",
+              f"docker pull {image}:{sha}",
+              f"docker run -d --name tre-app --restart unless-stopped -p 80:80 {image}:{sha}",
+          ]
+          print(json.dumps({"commands": commands}))
+          PY
           )
-          aws ssm send-command \
+          CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
-            --parameters "commands=$COMMANDS"
+            --comment "deploy ${SHA}" \
+            --timeout-seconds 180 \
+            --parameters "$PARAMS" \
+            --query "Command.CommandId" \
+            --output text)
+          echo "SSM command $CMD_ID"
+          STATUS="Pending"
+          for _ in $(seq 1 36); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$CMD_ID" \
+              --instance-id "$INSTANCE_ID" \
+              --query Status \
+              --output text 2>/dev/null || echo Pending)
+            echo "SSM status $STATUS"
+            case "$STATUS" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut)
+                aws ssm get-command-invocation \
+                  --command-id "$CMD_ID" \
+                  --instance-id "$INSTANCE_ID"
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          if [ "$STATUS" != "Success" ]; then
+            echo "SSM command did not succeed"
+            exit 1
+          fi
+          IP=$(aws ec2 describe-instances \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].PublicIpAddress" \
+            --output text)
+          echo "Checking http://${IP}/ for SHA ${SHA}"
+          for _ in $(seq 1 12); do
+            if curl -fsS "http://${IP}/" | grep -q "$SHA"; then
+              echo "Live page contains commit ${SHA}"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Live page did not show commit ${SHA}"
+          curl -sS "http://${IP}/" || true
+          exit 1
