@@ -66,9 +66,19 @@ resource "aws_iam_role_policy" "github" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "TerraformDev"
-        Effect   = "Allow"
-        Action   = ["ec2:*", "vpc:*", "iam:*", "ecr:*", "ssm:*", "logs:*", "elasticloadbalancing:*", "sts:GetCallerIdentity"]
+        Sid    = "TerraformDev"
+        Effect = "Allow"
+        Action = [
+          "ec2:*",
+          "iam:*",
+          "ecr:*",
+          "ssm:*",
+          "logs:*",
+          "s3:*",
+          "budgets:*",
+          "elasticloadbalancing:*",
+          "sts:GetCallerIdentity"
+        ]
         Resource = "*"
       }
     ]

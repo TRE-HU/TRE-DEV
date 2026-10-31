@@ -17,6 +17,19 @@ module "registry" {
   environment = "dev"
 }
 
+module "database" {
+  source      = "../../modules/database"
+  project     = var.project
+  environment = "dev"
+}
+
+module "objectstore" {
+  source         = "../../modules/objectstore"
+  project        = var.project
+  environment    = "dev"
+  minio_password = random_password.minio.result
+}
+
 module "compute" {
   source             = "../../modules/compute"
   project            = var.project
@@ -25,19 +38,8 @@ module "compute" {
   security_group_id  = module.network.app_security_group_id
   instance_type      = var.instance_type
   ecr_repository_url = module.registry.repository_url
-  minio_password     = random_password.minio.result
-}
-
-module "database" {
-  source      = "../../modules/database"
-  project     = var.project
-  environment = "dev"
-}
-
-module "objectstore" {
-  source      = "../../modules/objectstore"
-  project     = var.project
-  environment = "dev"
+  postgres_compose   = module.database.compose_service
+  minio_compose      = module.objectstore.compose_service
 }
 
 module "oidc" {
