@@ -1,0 +1,10 @@
+term,definition
+CCC,Comprehensive Care Centre: the HIV clinic within a Kenyan health facility. CCC number = the patient's clinic number.
+LDL,"Lower than Detectable Limit: the lab could not detect virus. Treat as suppressed, not as missing."
+LTFU,Lost to follow-up: patient missed clinic contact for a defined period (site uses 90 days).
+TI,Transfer in: patient moved to this clinic from another facility.
+TO,Transfer out: patient moved from this clinic to another facility.
+PMTCT,Prevention of Mother-To-Child Transmission programme.
+Ndiyo / La,"Swahili for Yes / No, entered by some data clerks."
+Mwanamke / Mwanaume,Swahili for woman / man (sex field).
+99999,Site code meaning 'test not done' in numeric lab fields. Not a real value.

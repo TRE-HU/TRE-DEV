@@ -1,0 +1,27 @@
+field_name,label,source_label,data_type,is_identifier,allowed_values,notes
+patient_id,Study participant ID,PID,string,false,KSM-0001..,Study pseudonym; keep for joins
+ccc_number,Clinic CCC number,Nambari ya CCC,string,true,,National HIV clinic number; directly identifying
+participant_name,Participant name,Jina,string,true,,Direct identifier
+phone_number,Phone number,Simu,string,true,,Direct identifier
+village,Village,Kijiji,string,true,,Quasi-identifier at small-area level
+date_of_birth,Date of birth,Tarehe ya kuzaliwa,date,true,,Quasi-identifier; age is kept instead
+age,Age (years),Umri,integer,false,18-64,
+sex,Sex,Jinsia,category,false,"F, M",Site also writes Mwanamke (F) / Mwanaume (M)
+visit_date,Baseline visit date,Tarehe ya ziara,date,false,2025,Mixed formats in raw file
+on_art,Currently on ART,Anatumia ARV,boolean,false,"Yes, No",Site also writes Ndiyo / La
+art_start_date,ART start date,Tarehe ya kuanza ARV,date,false,,Blank if not on ART
+viral_load_copies_ml,Viral load (copies/mL),VL,integer,false,copies/mL,LDL = below detectable limit; N/A = not done
+cd4_count,CD4 count (cells/mm3),CD4,integer,false,cells/mm3,99999 = test not done
+missed_doses_7d,"ART doses missed, last 7 days",Dozi zilizokosa,integer,false,0-7,Self-report
+pmtct_enrolled,Enrolled in PMTCT,PMTCT,boolean,false,"Yes, No",Women only
+ltfu_flag,Previously lost to follow-up,LTFU,boolean,false,"Yes, No",
+transfer_status,Transfer status,TI/TO,category,false,"TI, TO, blank",See local terms
+phq9_q1,PHQ-9 item 1,PHQ-9 swali 1,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q2,PHQ-9 item 2,PHQ-9 swali 2,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q3,PHQ-9 item 3,PHQ-9 swali 3,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q4,PHQ-9 item 4,PHQ-9 swali 4,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q5,PHQ-9 item 5,PHQ-9 swali 5,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q6,PHQ-9 item 6,PHQ-9 swali 6,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q7,PHQ-9 item 7,PHQ-9 swali 7,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q8,PHQ-9 item 8,PHQ-9 swali 8,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
+phq9_q9,PHQ-9 item 9,PHQ-9 swali 9,integer,false,0-3,Swahili-translated PHQ-9; 0=Not at all .. 3=Nearly every day
