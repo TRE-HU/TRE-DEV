@@ -1,0 +1,381 @@
+"""Processing & Preparation module: UC-4 Read-only De-identification + UC-5 Prepare Analysis Dataset."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import DomainValidationError, NotFoundError, StateConflictError
+from app.core.security import AuthenticatedPrincipal, require_roles
+from app.models.entities import (
+    Dataset,
+    DatasetStatus,
+    FieldDefinition,
+    LocalTerm,
+    UserRole,
+)
+from app.services.audit import AuditService
+from app.services.storage import ObjectStorage, compute_sha256
+
+DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%b-%y", "%d-%b-%Y", "%m/%d/%Y")
+
+
+def normalize_date(raw: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(val, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return val
+
+
+def normalize_cell(field_name: str, raw: str, data_type: str = "string") -> str:
+    """Normalize Swahili Yes/No, sex, mixed dates, and Kisumu lab sentinels (LDL, 99999, N/A)."""
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    low = val.lower()
+
+    if low in {"n/a", "na"}:
+        return ""
+    if field_name == "sex":
+        if low in {"mwanamke", "f", "female"}:
+            return "F"
+        if low in {"mwanaume", "m", "male"}:
+            return "M"
+    if data_type == "boolean" or field_name in {"on_art", "pmtct_enrolled", "ltfu_flag"}:
+        if low in {"ndiyo", "yes", "true", "1"}:
+            return "Yes"
+        if low in {"la", "no", "false", "0"}:
+            return "No"
+    if field_name == "cd4_count" and val == "99999":
+        return ""
+    if field_name == "viral_load_copies_ml" and low == "ldl":
+        return ""
+    if data_type == "date" or field_name.endswith("_date"):
+        return normalize_date(val)
+    return val
+
+
+def phq9_severity(total: int) -> str:
+    if total <= 4:
+        return "None-minimal"
+    if total <= 9:
+        return "Mild"
+    if total <= 14:
+        return "Moderate"
+    if total <= 19:
+        return "Moderately severe"
+    return "Severe"
+
+
+def transform_column_values(
+    values: list[str],
+    *,
+    is_identifier: bool,
+    mode: str = "drop",
+    salt: str = "ghtre-deid",
+) -> list[str] | None:
+    """Unit-testable UC-4 de-identification transform (S2-UT-03 / S2-UT-04)."""
+    if not is_identifier:
+        return list(values)
+    if mode == "drop":
+        return None
+    if mode == "hash":
+        return [
+            hashlib.sha256(f"{salt}:{v}".encode("utf-8")).hexdigest()[:16] if v else ""
+            for v in values
+        ]
+    raise DomainValidationError(f"Unsupported de-identification mode: {mode}")
+
+
+def deidentify_csv_bytes(
+    raw_bytes: bytes,
+    field_defs: list[FieldDefinition],
+    *,
+    identifier_mode: str = "drop",
+) -> tuple[bytes, list[str], int]:
+    """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count)."""
+    text = raw_bytes.decode("utf-8-sig")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise DomainValidationError("Source CSV has no header")
+
+    def_map = {f.field_name: f for f in field_defs}
+    identifier_cols = {f.field_name for f in field_defs if f.is_identifier}
+
+    kept_headers: list[str] = []
+    for col in reader.fieldnames:
+        if col in identifier_cols and identifier_mode == "drop":
+            continue
+        kept_headers.append(col)
+
+    rows = list(reader)
+    has_vl = "viral_load_copies_ml" in reader.fieldnames
+    phq_cols = [f"phq9_q{i}" for i in range(1, 10)]
+    has_phq = all(c in reader.fieldnames for c in phq_cols)
+
+    out_headers = list(kept_headers)
+    if has_vl and "vl_suppressed" not in out_headers:
+        out_headers.append("vl_suppressed")
+    if has_phq:
+        for derived in ("phq9_total", "phq9_severity"):
+            if derived not in out_headers:
+                out_headers.append(derived)
+
+    out_buf = io.StringIO()
+    writer = csv.DictWriter(out_buf, fieldnames=out_headers, lineterminator="\n")
+    writer.writeheader()
+
+    for row in rows:
+        out_row: dict[str, str] = {}
+        for col in kept_headers:
+            raw_val = row.get(col, "")
+            if col in identifier_cols:
+                hashed = transform_column_values([raw_val], is_identifier=True, mode="hash")
+                out_row[col] = hashed[0] if hashed else ""
+            else:
+                dtype = def_map[col].data_type if col in def_map else "string"
+                out_row[col] = normalize_cell(col, raw_val, dtype)
+
+        if has_vl:
+            raw_vl = (row.get("viral_load_copies_ml") or "").strip()
+            if raw_vl.lower() == "ldl":
+                out_row["vl_suppressed"] = "Yes"
+            elif raw_vl.isdigit():
+                out_row["vl_suppressed"] = "Yes" if int(raw_vl) < 1000 else "No"
+            else:
+                out_row["vl_suppressed"] = ""
+
+        if has_phq:
+            scores: list[int] = []
+            valid_phq = True
+            for c in phq_cols:
+                raw_q = (row.get(c) or "").strip()
+                if raw_q.isdigit():
+                    scores.append(int(raw_q))
+                else:
+                    valid_phq = False
+                    break
+            if valid_phq:
+                total = sum(scores)
+                out_row["phq9_total"] = str(total)
+                out_row["phq9_severity"] = phq9_severity(total)
+            else:
+                out_row["phq9_total"] = ""
+                out_row["phq9_severity"] = ""
+
+        writer.writerow(out_row)
+
+    return out_buf.getvalue().encode("utf-8"), out_headers, len(rows)
+
+
+class ProcessingService:
+    """Implements UC-4 Process & De-identify (read-only origin -> new analysisObjectId) and UC-5 Prepare."""
+
+    def __init__(self, storage: ObjectStorage) -> None:
+        self.storage = storage
+
+    def process_and_deidentify(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        *,
+        identifier_mode: str = "drop",
+        force_blocking_error: bool = False,
+    ) -> Dataset:
+        """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError(f"Dataset '{dataset_id}' not found")
+        if ds.status not in {DatasetStatus.CHECKED.value, DatasetStatus.ANALYSIS_READY.value}:
+            raise StateConflictError(
+                f"Dataset must be in 'Checked' state to process (current state: '{ds.status}')"
+            )
+
+        # Transition to Processing
+        ds.status = DatasetStatus.PROCESSING.value
+        db.flush()
+
+        try:
+            if force_blocking_error:
+                raise DomainValidationError("Blocking de-identification error triggered")
+
+            # Read-only fetch of vaulted origin using authoritative server-side origin_object_id (A08)
+            raw_bytes = self.storage.get(ds.origin_object_id)
+            if compute_sha256(raw_bytes) != ds.origin_sha256:
+                raise DomainValidationError("Origin vault integrity check failed (SHA-256 mismatch)")
+
+            analysis_bytes, out_headers, row_count = deidentify_csv_bytes(
+                raw_bytes, list(ds.fields), identifier_mode=identifier_mode
+            )
+
+            # Write brand-new analysis object via Soft WORM put_new; originObjectId is never touched
+            analysis_object_id = f"analysis/{ds.dataset_id}/{uuid.uuid4()}.csv"
+            stored_analysis = self.storage.put_new(analysis_object_id, analysis_bytes)
+
+            # Register derived columns in FieldDefinition dictionary
+            existing_names = {f.field_name for f in ds.fields}
+            derived_meta = {
+                "vl_suppressed": ("Viral load suppressed (<1000 copies/mL)", "boolean"),
+                "phq9_total": ("PHQ-9 total depression score (0-27)", "integer"),
+                "phq9_severity": ("PHQ-9 severity category", "category"),
+            }
+            for col in out_headers:
+                if col not in existing_names:
+                    label, dtype = derived_meta.get(col, (col.replace("_", " ").title(), "string"))
+                    db.add(
+                        FieldDefinition(
+                            dataset_id=ds.dataset_id,
+                            field_name=col,
+                            label=label,
+                            data_type=dtype,
+                            is_identifier=False,
+                            cohort_filter_enabled=True,
+                        )
+                    )
+
+            ds.analysis_object_id = stored_analysis.object_id
+            ds.analysis_sha256 = stored_analysis.sha256
+            ds.row_count = row_count
+            ds.status = DatasetStatus.ANALYSIS_READY.value
+
+            AuditService.record(
+                db,
+                action="deidentified",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=ds.dataset_id,
+                file_name=ds.file_name,
+                details={
+                    "origin_object_id": ds.origin_object_id,
+                    "origin_sha256_verified": ds.origin_sha256,
+                    "analysis_object_id": stored_analysis.object_id,
+                    "analysis_sha256": stored_analysis.sha256,
+                    "identifier_mode": identifier_mode,
+                    "row_count": row_count,
+                },
+            )
+            db.commit()
+            db.refresh(ds)
+            return ds
+        except Exception as exc:
+            ds.status = DatasetStatus.PROCESS_FAILED.value
+            ds.analysis_object_id = None
+            ds.analysis_sha256 = None
+            AuditService.record(
+                db,
+                action="processFailed",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=ds.dataset_id,
+                file_name=ds.file_name,
+                outcome="failed",
+                details={"error": str(exc)},
+            )
+            db.commit()
+            if isinstance(exc, DomainValidationError):
+                raise
+            raise DomainValidationError(f"De-identification failed: {exc}") from exc
+
+    def prepare_analysis_dataset(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+    ) -> dict[str, Any]:
+        """UC-5 Prepare analysis dataset: verifies all flagged LocalTerms & translations, returns FAIR dictionary."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.RESEARCHER, UserRole.ADMIN})
+
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError(f"Dataset '{dataset_id}' not found")
+        if ds.status not in {DatasetStatus.CHECKED.value, DatasetStatus.ANALYSIS_READY.value}:
+            raise StateConflictError(
+                f"Dataset must be Checked or AnalysisReady to prepare (current: '{ds.status}')"
+            )
+
+        # UC-3 / S2-UT-06 guard: every flagged local term MUST have a non-empty definition
+        unresolved_terms = [
+            t.term
+            for t in db.scalars(select(LocalTerm).where(LocalTerm.dataset_id == ds.dataset_id)).all()
+            if t.is_flagged and (not t.is_resolved or not (t.definition or "").strip())
+        ]
+        if unresolved_terms:
+            raise DomainValidationError(
+                f"Preparation blocked: unresolved local term(s) require definitions: {', '.join(unresolved_terms)}"
+            )
+
+        fields = list(db.scalars(select(FieldDefinition).where(FieldDefinition.dataset_id == ds.dataset_id)).all())
+        if not fields:
+            raise DomainValidationError("Preparation blocked: dataset has no dictionary field definitions")
+
+        # TRE-08 / S2-IT-08: unaccepted machine suggestions are NOT exposed to researchers
+        unaccepted_translations = [
+            f.field_name
+            for f in fields
+            if f.suggested_translation and not f.translation_accepted
+        ]
+
+        # Validation Report: check dictionary vs actual analysis CSV columns if AnalysisReady
+        mismatches: list[str] = []
+        if ds.analysis_object_id and self.storage.exists(ds.analysis_object_id):
+            analysis_csv = self.storage.get(ds.analysis_object_id).decode("utf-8-sig")
+            csv_cols = set(next(csv.reader(io.StringIO(analysis_csv)), []))
+            non_id_dict_cols = {f.field_name for f in fields if not f.is_identifier}
+            missing_in_dict = sorted(csv_cols - non_id_dict_cols)
+            if missing_in_dict:
+                mismatches.append(f"Field(s) in analysis data missing from dictionary: {', '.join(missing_in_dict)}")
+
+        ds.is_prepared = True
+        AuditService.record(
+            db,
+            action="prepared",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            details={
+                "field_count": len(fields),
+                "unaccepted_translations_hidden": unaccepted_translations,
+                "dictionary_mismatches": mismatches,
+            },
+        )
+        db.commit()
+        db.refresh(ds)
+
+        return {
+            "dataset_id": ds.dataset_id,
+            "status": ds.status,
+            "is_prepared": ds.is_prepared,
+            "dictionary_count": len(fields),
+            "unaccepted_translations_hidden": unaccepted_translations,
+            "validation_mismatches": mismatches,
+            "visible_fields": [
+                {
+                    "field_name": f.field_name,
+                    "label": f.accepted_translation if (f.translation_accepted and f.accepted_translation) else f.label,
+                    "data_type": f.data_type,
+                    "is_identifier": f.is_identifier,
+                    "cohort_filter_enabled": f.cohort_filter_enabled,
+                    "translation_accepted": f.translation_accepted,
+                }
+                for f in fields
+                if not f.is_identifier
+            ],
+        }

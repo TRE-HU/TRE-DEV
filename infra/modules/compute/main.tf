@@ -75,6 +75,8 @@ resource "aws_instance" "app" {
     environment        = var.environment
     project            = var.project
     minio_password     = var.minio_password
+    postgres_password  = var.postgres_password
+    jwt_secret         = var.jwt_secret
   })
   root_block_device {
     volume_size = 8

@@ -1,0 +1,657 @@
+"""Intake module: UC-1 Upload (Inbound Airlock + Soft WORM), UC-2 Check Dataset, UC-3 Local Terms, FAIR Search."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.exceptions import (
+    DomainValidationError,
+    NotFoundError,
+    OverwriteRejectedError,
+    PayloadTooLargeError,
+)
+from app.core.security import AuthenticatedPrincipal, require_roles
+from app.models.entities import (
+    Dataset,
+    DatasetStatus,
+    FieldDefinition,
+    LocalTerm,
+    UserRole,
+)
+from app.services.audit import AuditService
+from app.services.storage import ObjectStorage, compute_sha256
+from app.services.translation import LocalClinicalTranslationService, TranslationProvider
+
+DEFAULT_REQUIRED_COLUMNS: tuple[str, ...] = ("patient_id", "age", "visit_date")
+
+KNOWN_IDENTIFIER_COLUMNS: set[str] = {
+    "ccc_number",
+    "participant_name",
+    "patient_name",
+    "full_name",
+    "first_name",
+    "last_name",
+    "given_name",
+    "surname",
+    "family_name",
+    "middle_name",
+    "name",
+    "phone_number",
+    "phone",
+    "mobile",
+    "email",
+    "email_address",
+    "village",
+    "address",
+    "street_address",
+    "home_address",
+    "zip_code",
+    "postal_code",
+    "date_of_birth",
+    "dob",
+    "ssn",
+    "national_id",
+    "mrn",
+}
+
+SITE_TERM_PATTERNS: dict[str, set[str]] = {
+    "LDL": {"ldl"},
+    "TI": {"ti"},
+    "TO": {"to"},
+    "Ndiyo / La": {"ndiyo", "la"},
+    "Mwanamke / Mwanaume": {"mwanamke", "mwanaume"},
+    "99999": {"99999"},
+}
+
+SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._\-]")
+
+
+def sanitize_filename(raw_name: str) -> str:
+    """Strip path traversal, SQL/HTML metacharacters, keeping an auditable safe basename (A05:2025)."""
+    base = (raw_name or "upload.csv").replace("\\", "/").split("/")[-1].strip()
+    cleaned = SAFE_FILENAME_RE.sub("_", base)
+    if not cleaned or cleaned in {".", ".."}:
+        return "upload.csv"
+    return cleaned[:180]
+
+
+def infer_data_type(values: list[str]) -> str:
+    non_empty = [v.strip() for v in values if v and v.strip() and v.strip().lower() not in {"n/a", "na", "ldl", "99999"}]
+    if not non_empty:
+        return "string"
+    if all(v.lower() in {"yes", "no", "true", "false", "ndiyo", "la"} for v in non_empty):
+        return "boolean"
+    if all(re.fullmatch(r"-?\d+", v) for v in non_empty):
+        return "integer"
+    if all(re.fullmatch(r"-?\d+(\.\d+)?", v) for v in non_empty):
+        return "float"
+    if all(re.fullmatch(r"(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|\d{1,2}-[A-Za-z]{3}-\d{2,4})", v) for v in non_empty):
+        return "date"
+    return "string"
+
+
+@dataclass
+class CheckResult:
+    passed: bool
+    status: DatasetStatus
+    row_count: int
+    column_count: int
+    headers: list[str]
+    blocking_errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    missing_value_counts: dict[str, int] = field(default_factory=dict)
+    detected_identifiers: list[str] = field(default_factory=list)
+    detected_site_terms: list[str] = field(default_factory=list)
+    inferred_types: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "status": self.status.value,
+            "row_count": self.row_count,
+            "column_count": self.column_count,
+            "headers": self.headers,
+            "blocking_errors": self.blocking_errors,
+            "warnings": self.warnings,
+            "missing_value_counts": self.missing_value_counts,
+            "detected_identifiers": self.detected_identifiers,
+            "detected_site_terms": self.detected_site_terms,
+            "inferred_types": self.inferred_types,
+        }
+
+
+class DatasetChecker:
+    """UC-2 Check Dataset — validates CSV shape, required columns, missing values, identifiers & local terms."""
+
+    @staticmethod
+    def check(
+        raw_bytes: bytes,
+        *,
+        required_columns: tuple[str, ...] = DEFAULT_REQUIRED_COLUMNS,
+    ) -> CheckResult:
+        if not raw_bytes or not raw_bytes.strip():
+            return CheckResult(
+                passed=False,
+                status=DatasetStatus.CHECK_FAILED,
+                row_count=0,
+                column_count=0,
+                headers=[],
+                blocking_errors=["File is empty (0 usable columns)"],
+            )
+
+        try:
+            text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            return CheckResult(
+                passed=False,
+                status=DatasetStatus.CHECK_FAILED,
+                row_count=0,
+                column_count=0,
+                headers=[],
+                blocking_errors=["File is not valid UTF-8 CSV"],
+            )
+
+        try:
+            reader = csv.reader(io.StringIO(text))
+            rows = list(reader)
+        except csv.Error as exc:
+            return CheckResult(
+                passed=False,
+                status=DatasetStatus.CHECK_FAILED,
+                row_count=0,
+                column_count=0,
+                headers=[],
+                blocking_errors=[f"Malformed CSV syntax: {exc}"],
+            )
+
+        if not rows or not any(cell.strip() for cell in rows[0]):
+            return CheckResult(
+                passed=False,
+                status=DatasetStatus.CHECK_FAILED,
+                row_count=0,
+                column_count=0,
+                headers=[],
+                blocking_errors=["CSV header has 0 columns"],
+            )
+
+        headers = [h.strip() for h in rows[0]]
+        data_rows = [r for r in rows[1:] if any(c.strip() for c in r)]
+
+        blocking: list[str] = []
+        warnings: list[str] = []
+
+        if any(not h for h in headers):
+            blocking.append("CSV header contains a blank column name")
+        if len(set(headers)) != len(headers):
+            blocking.append("CSV header contains duplicate column names")
+        if len(data_rows) == 0:
+            blocking.append("CSV contains header only and 0 data rows")
+
+        header_set = set(headers)
+        for req in required_columns:
+            if req not in header_set:
+                blocking.append(f"Required column '{req}' is missing")
+
+        # Check inconsistent row lengths (truncated/corrupted rows)
+        bad_len_rows = [idx + 2 for idx, r in enumerate(data_rows) if len(r) != len(headers)]
+        if bad_len_rows:
+            blocking.append(
+                f"Malformed CSV row width mismatch at line(s): {bad_len_rows[:5]}"
+            )
+
+        col_values: dict[str, list[str]] = {h: [] for h in headers if h}
+        missing_counts: dict[str, int] = {h: 0 for h in headers if h}
+        detected_terms: set[str] = set()
+
+        for row in data_rows:
+            if len(row) != len(headers):
+                continue
+            for col_name, cell in zip(headers, row):
+                if not col_name:
+                    continue
+                val = cell.strip()
+                col_values[col_name].append(val)
+                if not val or val.lower() in {"n/a", "na"}:
+                    missing_counts[col_name] += 1
+                low = val.lower()
+                for term_label, triggers in SITE_TERM_PATTERNS.items():
+                    if low in triggers:
+                        detected_terms.add(term_label)
+
+        # Also check header-based abbreviations
+        for h in headers:
+            if "ccc" in h.lower():
+                detected_terms.add("CCC")
+            if "ltfu" in h.lower():
+                detected_terms.add("LTFU")
+            if "pmtct" in h.lower():
+                detected_terms.add("PMTCT")
+
+        detected_identifiers = [h for h in headers if h.lower() in KNOWN_IDENTIFIER_COLUMNS]
+        inferred_types = {h: infer_data_type(vals) for h, vals in col_values.items()}
+
+        cols_with_missing = [c for c, cnt in missing_counts.items() if cnt > 0]
+        if cols_with_missing:
+            warnings.append(f"{len(cols_with_missing)} column(s) contain missing values (non-blocking)")
+        if detected_identifiers:
+            warnings.append(
+                f"{len(detected_identifiers)} potential identifier column(s) flagged for de-identification: "
+                + ", ".join(detected_identifiers)
+            )
+        if detected_terms:
+            warnings.append(
+                f"Site terminology detected (consider documenting via Local Terms): {', '.join(sorted(detected_terms))}"
+            )
+
+        passed = len(blocking) == 0
+        return CheckResult(
+            passed=passed,
+            status=DatasetStatus.CHECKED if passed else DatasetStatus.CHECK_FAILED,
+            row_count=len(data_rows),
+            column_count=len(headers),
+            headers=headers,
+            blocking_errors=blocking,
+            warnings=warnings,
+            missing_value_counts=missing_counts,
+            detected_identifiers=detected_identifiers,
+            detected_site_terms=sorted(detected_terms),
+            inferred_types=inferred_types,
+        )
+
+
+def validate_local_term(term: str, definition: str) -> tuple[str, str]:
+    """UC-3 / S2-UT-01..02 pure domain validator for LocalTerm."""
+    clean_term = (term or "").strip()
+    clean_def = (definition or "").strip()
+    if not clean_term:
+        raise DomainValidationError("Local term name must not be empty")
+    if not clean_def:
+        raise DomainValidationError("A flagged local term cannot be saved without a definition")
+    return clean_term, clean_def
+
+
+class IntakeService:
+    """Implements UC-1 Upload (Inbound Airlock), UC-2 Check, UC-3 LocalTerm, and FAIR Catalogue Search."""
+
+    def __init__(
+        self,
+        storage: ObjectStorage,
+        settings: Settings | None = None,
+        translator: TranslationProvider | None = None,
+    ) -> None:
+        self.storage = storage
+        self.settings = settings or get_settings()
+        self.translator = translator or LocalClinicalTranslationService()
+
+    def upload_dataset(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        *,
+        title: str,
+        file_name: str,
+        file_bytes: bytes,
+        description: str = "",
+        site: str = "Kisumu",
+        tags: list[str] | None = None,
+        object_id: str | None = None,
+        idempotency_key: str | None = None,
+        required_columns: tuple[str, ...] = DEFAULT_REQUIRED_COLUMNS,
+    ) -> Dataset:
+        """UC-1 Upload + included UC-2 Check with Soft WORM putNew and idempotency support (LB-01)."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+
+        clean_title = (title or "").strip()
+        if not clean_title:
+            raise DomainValidationError("Dataset title is required")
+        if len(file_bytes) == 0:
+            raise DomainValidationError("Uploaded file must not be empty (0 bytes)")
+        if len(file_bytes) > self.settings.max_upload_bytes:
+            raise PayloadTooLargeError(
+                f"File exceeds maximum allowed size of {self.settings.max_upload_bytes} bytes"
+            )
+
+        # Idempotent retry guard (Test Plan LB-01 / S1-RT-03): if same key already succeeded, return existing dataset
+        clean_idem = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
+        if clean_idem:
+            existing_idem = db.scalar(select(Dataset).where(Dataset.idempotency_key == clean_idem))
+            if existing_idem is not None:
+                return existing_idem
+
+        safe_name = sanitize_filename(file_name)
+        file_sha = compute_sha256(file_bytes)
+
+        # Determine vault object key; if caller passes explicit object_id, Soft WORM enforces uniqueness
+        if object_id and object_id.strip():
+            target_object_id = object_id.strip()
+        else:
+            import uuid
+
+            target_object_id = f"origin/{uuid.uuid4()}/{safe_name}"
+
+        # Reject duplicate origin_object_id in DB or vault before creating any row (A10 clean rollback)
+        if db.scalar(select(Dataset).where(Dataset.origin_object_id == target_object_id)) is not None:
+            raise OverwriteRejectedError(
+                f"Soft WORM violation: object '{target_object_id}' already exists and cannot be overwritten"
+            )
+
+        stored = self.storage.put_new(target_object_id, file_bytes)
+        assert stored.sha256 == file_sha
+
+        # Run included UC-2 Check immediately
+        check = DatasetChecker.check(file_bytes, required_columns=required_columns)
+
+        dataset = Dataset(
+            title=clean_title,
+            description=(description or "").strip(),
+            site=(site or "Kisumu").strip(),
+            tags_json=json.dumps(tags or []),
+            status=DatasetStatus.UPLOADED.value,
+            file_name=safe_name,
+            idempotency_key=clean_idem,
+            origin_object_id=stored.object_id,
+            origin_sha256=stored.sha256,
+            origin_size_bytes=stored.size_bytes,
+            row_count=check.row_count,
+            column_count=check.column_count,
+            check_report_json=json.dumps(check.to_dict()),
+            min_cohort_size=self.settings.default_min_cohort_size,
+            uploaded_by=principal.user_id,
+        )
+        db.add(dataset)
+        db.flush()
+
+        # Audit 1: upload event (PP-2)
+        AuditService.record(
+            db,
+            action="uploaded",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=dataset.dataset_id,
+            file_name=safe_name,
+            details={"origin_object_id": stored.object_id, "sha256": stored.sha256, "bytes": stored.size_bytes},
+        )
+
+        # Populate initial FAIR FieldDefinitions for valid headers
+        for col_name in check.headers:
+            if not col_name:
+                continue
+            is_id = col_name.lower() in KNOWN_IDENTIFIER_COLUMNS
+            field_def = FieldDefinition(
+                dataset_id=dataset.dataset_id,
+                field_name=col_name,
+                label=col_name.replace("_", " ").title(),
+                data_type=check.inferred_types.get(col_name, "string"),
+                is_identifier=is_id,
+                cohort_filter_enabled=not is_id,  # Hide identifiers from Cohort Builder by default
+            )
+            db.add(field_def)
+
+        # Transition state per A6 state machine: Uploaded -> Checked | CheckFailed
+        dataset.status = check.status.value
+        AuditService.record(
+            db,
+            action="checked" if check.passed else "checkFailed",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=dataset.dataset_id,
+            file_name=safe_name,
+            outcome="success" if check.passed else "failed",
+            details={"blocking_errors": check.blocking_errors, "warnings": check.warnings},
+        )
+
+        db.commit()
+        db.refresh(dataset)
+        return dataset
+
+    def list_datasets(
+        self,
+        db: Session,
+        *,
+        query: str | None = None,
+        status: str | None = None,
+        site: str | None = None,
+    ) -> list[Dataset]:
+        """Metadata Catalogue browse & search."""
+        stmt = select(Dataset)
+        if query and query.strip():
+            pattern = f"%{query.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    Dataset.title.ilike(pattern),
+                    Dataset.description.ilike(pattern),
+                    Dataset.tags_json.ilike(pattern),
+                    Dataset.site.ilike(pattern),
+                )
+            )
+        if status:
+            stmt = stmt.where(Dataset.status == status)
+        if site:
+            stmt = stmt.where(Dataset.site.ilike(f"%{site.strip()}%"))
+        stmt = stmt.order_by(Dataset.created_at.desc())
+        return list(db.scalars(stmt).all())
+
+    def get_dataset(self, db: Session, dataset_id: str) -> Dataset:
+        ds = db.get(Dataset, dataset_id)
+        if ds is None:
+            raise NotFoundError(f"Dataset '{dataset_id}' not found")
+        return ds
+
+    def flag_or_define_local_term(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        *,
+        term: str,
+        definition: str | None,
+        flag_only: bool = False,
+    ) -> LocalTerm:
+        """UC-3 Document local term: flag a site term (unresolved) or save a non-empty definition."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        ds = self.get_dataset(db, dataset_id)
+
+        clean_term = (term or "").strip()
+        if not clean_term:
+            raise DomainValidationError("Local term name must not be empty")
+
+        if flag_only:
+            clean_def = (definition or "").strip()
+            is_resolved = bool(clean_def)
+        else:
+            clean_term, clean_def = validate_local_term(clean_term, definition or "")
+            is_resolved = True
+
+        existing = db.scalar(
+            select(LocalTerm).where(LocalTerm.dataset_id == ds.dataset_id, LocalTerm.term == clean_term)
+        )
+        if existing is None:
+            existing = LocalTerm(
+                dataset_id=ds.dataset_id,
+                site=ds.site,
+                term=clean_term,
+                definition=clean_def,
+                is_flagged=True,
+                is_resolved=is_resolved,
+                defined_by=principal.user_id if is_resolved else None,
+            )
+            db.add(existing)
+        else:
+            existing.definition = clean_def
+            existing.is_flagged = True
+            existing.is_resolved = is_resolved
+            if is_resolved:
+                existing.defined_by = principal.user_id
+
+        AuditService.record(
+            db,
+            action="local_term_documented" if is_resolved else "local_term_flagged",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            details={"term": clean_term, "resolved": is_resolved},
+        )
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    def import_local_terms_csv(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        csv_bytes: bytes,
+    ) -> list[LocalTerm]:
+        """Bulk-import Anu's `kisumu_local_terms.csv` (term,definition) into UC-3 LocalTerms."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        ds = self.get_dataset(db, dataset_id)
+        try:
+            reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
+        except Exception as exc:
+            raise DomainValidationError(f"Invalid local terms CSV: {exc}") from exc
+
+        results: list[LocalTerm] = []
+        for row in reader:
+            t = (row.get("term") or "").strip()
+            d = (row.get("definition") or "").strip()
+            if not t:
+                continue
+            results.append(
+                self.flag_or_define_local_term(
+                    db, principal, ds.dataset_id, term=t, definition=d, flag_only=not bool(d)
+                )
+            )
+        return results
+
+    def import_dictionary_csv(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        csv_bytes: bytes,
+    ) -> list[FieldDefinition]:
+        """Bulk-import FAIR dictionary CSV (matches `kisumu_baseline_dictionary.csv`) & suggest translations."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        ds = self.get_dataset(db, dataset_id)
+        try:
+            reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
+        except Exception as exc:
+            raise DomainValidationError(f"Invalid dictionary CSV: {exc}") from exc
+
+        existing_map = {f.field_name: f for f in ds.fields}
+        updated: list[FieldDefinition] = []
+        for row in reader:
+            fname = (row.get("field_name") or "").strip()
+            if not fname:
+                continue
+            is_id = str(row.get("is_identifier", "")).strip().lower() in {"true", "1", "yes"}
+            src_label = (row.get("source_label") or "").strip()
+            label = (row.get("label") or fname).strip()
+            suggestion = self.translator.suggest(src_label, fname) if src_label else None
+
+            field_def = existing_map.get(fname)
+            if field_def is None:
+                field_def = FieldDefinition(dataset_id=ds.dataset_id, field_name=fname, label=label)
+                db.add(field_def)
+                existing_map[fname] = field_def
+
+            field_def.label = label
+            field_def.source_label = src_label
+            field_def.data_type = (row.get("data_type") or field_def.data_type or "string").strip()
+            field_def.is_identifier = is_id
+            field_def.allowed_values = (row.get("allowed_values") or "").strip()
+            field_def.notes = (row.get("notes") or "").strip()
+            field_def.cohort_filter_enabled = not is_id
+            if suggestion:
+                field_def.suggested_translation = suggestion
+                if not field_def.accepted_translation:
+                    field_def.accepted_translation = label
+                    field_def.translation_accepted = True
+            updated.append(field_def)
+
+        AuditService.record(
+            db,
+            action="dictionary_imported",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            details={"field_count": len(updated)},
+        )
+        db.commit()
+        db.refresh(ds)
+        return list(ds.fields)
+
+    def update_field_definition(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        field_name: str,
+        *,
+        label: str | None = None,
+        is_identifier: bool | None = None,
+        suggested_translation: str | None = None,
+        accepted_translation: str | None = None,
+        translation_accepted: bool | None = None,
+        cohort_filter_enabled: bool | None = None,
+    ) -> FieldDefinition:
+        """Update FAIR dictionary field metadata, identifier flag, translation acceptance (TRE-08), or cohort visibility."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN, UserRole.CUSTODIAN})
+        ds = self.get_dataset(db, dataset_id)
+        field_def = db.scalar(
+            select(FieldDefinition).where(
+                FieldDefinition.dataset_id == ds.dataset_id,
+                FieldDefinition.field_name == field_name,
+            )
+        )
+        if field_def is None:
+            raise NotFoundError(f"Field '{field_name}' not found in dataset '{dataset_id}'")
+
+        if label is not None:
+            field_def.label = label.strip() or field_def.label
+        if is_identifier is not None:
+            field_def.is_identifier = is_identifier
+            if is_identifier:
+                field_def.cohort_filter_enabled = False
+        if suggested_translation is not None:
+            field_def.suggested_translation = suggested_translation.strip()
+            if translation_accepted is None and accepted_translation is None:
+                field_def.translation_accepted = False
+        if accepted_translation is not None:
+            clean_tr = accepted_translation.strip()
+            if not clean_tr:
+                raise DomainValidationError("Accepted translation text cannot be blank")
+            field_def.accepted_translation = clean_tr
+            field_def.translation_accepted = True
+        if translation_accepted is not None:
+            field_def.translation_accepted = translation_accepted
+        if cohort_filter_enabled is not None:
+            if field_def.is_identifier and cohort_filter_enabled:
+                raise DomainValidationError("Identifier fields cannot be enabled in Cohort Builder")
+            field_def.cohort_filter_enabled = cohort_filter_enabled
+
+        AuditService.record(
+            db,
+            action="field_definition_updated",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            details={"field_name": field_name, "is_identifier": field_def.is_identifier},
+        )
+        db.commit()
+        db.refresh(field_def)
+        return field_def

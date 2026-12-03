@@ -1,0 +1,23 @@
+[project]
+name = "global-health-tre-backend"
+version = "0.1.0"
+description = "Global Health TRE modular-monolith backend (Metadata Catalogue, Airlocks, Governance, Cohort/Explore & Audit)."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q --tb=short"
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+omit = [
+  "app/__init__.py",
+  "app/core/database.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 85

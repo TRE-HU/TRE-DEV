@@ -1,0 +1,68 @@
+"""Application settings driven by environment variables (12-factor, no secrets in git)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TRE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    environment: str = "dev"
+    app_title: str = "Global Health TRE — Backend API"
+    app_version: str = "0.1.0"
+    git_sha: str = "local-dev"
+    enable_docs: bool | None = None
+
+    # Database (SQLite locally when Docker/Postgres isn't present; PostgreSQL in Docker/AWS)
+    database_url: str = "sqlite:///./tre_local.db"
+
+    # Soft-WORM Object Storage (empty endpoint = Amazon S3 with IAM role; set URL for MinIO)
+    storage_backend: Literal["local", "s3", "memory"] = "local"
+    local_storage_dir: str = "./.tre_vault"
+    s3_endpoint_url: str = ""
+    s3_bucket: str = "ghtre-vault"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
+    s3_region: str = "us-east-1"
+    s3_force_path_style: bool = True
+
+    # Identity Provider / OIDC
+    auth_mode: Literal["dev_stub", "oidc_jwks"] = "dev_stub"
+    jwt_secret: str = "tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 120
+    oidc_issuer: str = ""
+    oidc_audience: str = "tre-api"
+    oidc_jwks_url: str = ""
+
+    # Operational limits & privacy controls (Safe Outputs + OWASP A10)
+    max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
+    max_explore_rows: int = 500
+    default_min_cohort_size: int = 1
+    cors_origins: str = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5500,http://127.0.0.1:8080"
+
+    # Async notification webhook (optional; never blocks HTTP decision responses)
+    notification_webhook_url: str = ""
+    require_https_externals: bool = False
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.enable_docs is not None:
+            return self.enable_docs
+        return self.environment.strip().lower() != "prod"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
