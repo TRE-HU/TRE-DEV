@@ -19,6 +19,7 @@ from app.core.exceptions import (
     NotFoundError,
     OverwriteRejectedError,
     PayloadTooLargeError,
+    StateConflictError,
 )
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import (
@@ -291,7 +292,7 @@ class IntakeService:
     ) -> None:
         self.storage = storage
         self.settings = settings or get_settings()
-        self.translator = translator or LocalClinicalTranslationService()
+        self.translator = translator or LocalClinicalTranslationService(self.settings)
 
     def upload_dataset(
         self,
@@ -547,6 +548,12 @@ class IntakeService:
             d = (row.get("definition") or "").strip()
             if not t:
                 continue
+            existing = db.scalar(
+                select(LocalTerm).where(LocalTerm.dataset_id == ds.dataset_id, LocalTerm.term == t)
+            )
+            if existing is not None and existing.is_resolved and not d:
+                results.append(existing)
+                continue
             results.append(
                 self.flag_or_define_local_term(
                     db, principal, ds.dataset_id, term=t, definition=d, flag_only=not bool(d)
@@ -597,8 +604,7 @@ class IntakeService:
             if suggestion:
                 field_def.suggested_translation = suggestion
                 if not field_def.accepted_translation:
-                    field_def.accepted_translation = label
-                    field_def.translation_accepted = True
+                    field_def.translation_accepted = False
             updated.append(field_def)
 
         AuditService.record(
@@ -676,3 +682,120 @@ class IntakeService:
         db.commit()
         db.refresh(field_def)
         return field_def
+
+    def save_answer_translations(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        items: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Option A (TRE-08): persist coordinator-reviewed yes/no answer translations on a Checked dataset."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
+        if ds.status != DatasetStatus.CHECKED.value:
+            raise StateConflictError(
+                f"Answer translations can only be saved while dataset is Checked (current: '{ds.status}')"
+            )
+
+        previous = json.loads(ds.answer_translations_json or "[]")
+        prev_confirmed = {
+            entry.get("value")
+            for entry in previous
+            if isinstance(entry, dict) and entry.get("answer")
+        }
+
+        cleaned: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for raw in items:
+            val = str(raw.get("value") or "").strip()
+            if not val or val in seen:
+                continue
+            seen.add(val)
+            cols = {
+                str(k).strip(): int(v)
+                for k, v in (raw.get("columns") or {}).items()
+                if str(k).strip() and int(v) >= 0
+            }
+            cleaned.append(
+                {
+                    "value": val,
+                    "columns": cols,
+                    "total": int(raw.get("total") or sum(cols.values())),
+                    "language": raw.get("language") or None,
+                    "suggestion": raw.get("suggestion") or None,
+                    "suggested_by": raw.get("suggested_by") or None,
+                    "online_text": raw.get("online_text"),
+                    "answer": raw.get("answer") or None,
+                    "decided_by": raw.get("decided_by") or None,
+                }
+            )
+
+        ds.answer_translations_json = json.dumps(cleaned, ensure_ascii=False)
+        newly_confirmed = [entry["value"] for entry in cleaned if entry.get("answer") and entry["value"] not in prev_confirmed]
+        AuditService.record(
+            db,
+            action="answer_translations_confirmed" if newly_confirmed else "answer_translations_saved",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            file_name=ds.file_name,
+            details={
+                "count": len(cleaned),
+                "confirmed_count": sum(1 for e in cleaned if e.get("answer")),
+                "newly_confirmed": newly_confirmed,
+            },
+        )
+        db.commit()
+        db.refresh(ds)
+        return cleaned
+
+    def suggest_answer_translation(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        dataset_id: str,
+        *,
+        value: str,
+        language: str,
+    ) -> str:
+        """Option A (TRE-08): proxy a single non-English answer value to the online translator and audit the request."""
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
+        if ds.status != DatasetStatus.CHECKED.value:
+            raise StateConflictError(
+                f"Translation suggestions require dataset to be in Checked state (current: '{ds.status}')"
+            )
+
+        try:
+            translated = self.translator.suggest_answer(value, language)
+        except Exception as exc:
+            AuditService.record(
+                db,
+                action="online_translation_requested",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=ds.dataset_id,
+                file_name=ds.file_name,
+                outcome="failed",
+                details={"value": (value or "").strip()[:80], "language": (language or "").strip().lower(), "error": str(exc)},
+                commit=True,
+            )
+            raise
+
+        AuditService.record(
+            db,
+            action="online_translation_requested",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            file_name=ds.file_name,
+            details={"value": value.strip(), "language": language.strip().lower(), "translated_text": translated},
+            commit=True,
+        )
+        return translated

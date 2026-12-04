@@ -1,5 +1,6 @@
 import type { Field, Readiness, Request } from './types'
 import type { Provenance } from './audit'
+import type { AnswerTranslation } from './answers'
 
 export type UploadInput = {
   file: File; title: string; description?: string; sourceInstitution?: string
@@ -18,6 +19,9 @@ export type Intake = {
   fields?: Field[]
   provenance?: Provenance
   prepared?: boolean
+  answerTranslations?: AnswerTranslation[]
+  // Site terms the server's check detected (for example LDL, LTFU); asked about when not yet documented.
+  detectedTerms?: string[]
 }
 export type Review = Request & {
   datasetTitle: string; requesterName: string; projectTitle: string
@@ -30,6 +34,10 @@ export interface WorkflowApi {
   datasets(signal?: AbortSignal): Promise<Intake[]>
   intake(id: string, signal?: AbortSignal): Promise<Intake>
   saveTerm(id: string, term: string, definition: string): Promise<Intake>
+  // Optional upload options. Screens show an option only when the adapter provides it.
+  importTerms?(id: string, file: File): Promise<Intake>
+  saveAnswers?(id: string, answers: AnswerTranslation[]): Promise<Intake>
+  translateAnswer?(id: string, value: string, language: string): Promise<string>
   prepare(id: string): Promise<Intake>
   process?(id: string): Promise<Intake>
   reviewQueue(signal?: AbortSignal): Promise<Review[]>

@@ -32,12 +32,20 @@ test('requires ordered line axes and allowed numeric measures', () => {
   assert.throws(() => validateChart(fields, ['group'], { ...config, type: 'Line' }), /date or numeric/)
   assert.throws(() => validateChart(fields, ['group'], { ...config, aggregation: 'mean', yField: 'age' }), /numeric Y-axis/)
   assert.doesNotThrow(() => validateChart(fields, ['visit', 'group'], { ...config, type: 'Line', xField: 'visit', groupField: 'group' }))
+  assert.throws(() => validateChart(fields, ['group', 'age'], { ...config, type: 'Scatter', xField: 'group', yField: 'age' }), /numeric X-axis/)
+  assert.throws(() => validateChart(fields, ['age', 'group'], { ...config, type: 'Scatter', xField: 'age', yField: 'group' }), /numeric Y-axis/)
+  assert.doesNotThrow(() => validateChart(fields, ['age'], { ...config, type: 'Scatter', xField: 'age', yField: 'age' }))
+  assert.doesNotThrow(() => validateChart(fields, ['group'], { ...config, type: 'Pie', xField: 'group' }))
 })
 
-test('aggregates all matching records, with counts and null-aware grouped means', () => {
+test('aggregates all matching records, with counts, scatter pairs and null-aware grouped means', () => {
   const matching = filterRows(rows, [{ fieldId: 'group', value: 'B' }])
   assert.deepEqual(aggregate(matching, 'v', config).series[0].points, [{ x: 'B', y: 3 }])
   const line = aggregate(matching, 'v', { ...config, type: 'Line', xField: 'visit', groupField: 'group', aggregation: 'mean', yField: 'age' })
   assert.equal(line.matchedCount, 3)
   assert.deepEqual(line.series, [{ name: 'B', points: [{ x: '2025-01-02', y: 37 }] }])
+  const scatter = aggregate(matching, 'v', { ...config, type: 'Scatter', xField: 'age', yField: 'age' })
+  assert.deepEqual(scatter.series, [{ name: 'All records', points: [{ x: '31', y: 31 }, { x: '43', y: 43 }] }])
+  const pie = aggregate(rows, 'v', { ...config, type: 'Pie', xField: 'group' })
+  assert.deepEqual(pie.series[0].points, [{ x: 'A', y: 1 }, { x: 'B', y: 3 }])
 })

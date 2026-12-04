@@ -2,6 +2,8 @@ import type { Intake, Review, WorkflowApi } from './workflows'
 import { ApiError, type Field, type Request, type Role, type Row } from './types'
 import type { EventDetails } from './mock-audit'
 import { inspectSyntheticCsv } from './mock-csv'
+import { askMyMemory, parseDefinitions } from './answers'
+import Papa from 'papaparse'
 
 export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTitle, decided, activity, publish, requesterName, canReview, processingFails, uploadConflict }: {
   waitFor: (role: Role) => Promise<string>; requests: Request[]; projectTitle: (id: string) => string
@@ -13,7 +15,7 @@ export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTi
   processingFails: boolean
   uploadConflict: boolean
 }): WorkflowApi {
-  const intakes = new Map<string, { ownerId: string; record: Intake; prepared?: { fields: Field[]; rows: Row[] } }>()
+  const intakes = new Map<string, { ownerId: string; record: Intake; prepared?: { fields: Field[]; rows: Row[] }; raw?: string[][] }>()
   let count = 0
   async function intake(id: string) {
     const user = await waitFor('Coordinator')
@@ -49,7 +51,8 @@ export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTi
         status: 'Uploaded', issues: report.errors, checkReport: report, fields,
         localTerms: needsLdlDefinition ? [{ term: 'LDL', definition: '' }] : [],
       }
-      intakes.set(item.datasetId, { ownerId, record: item, prepared: valid ? { fields: preparedFields, rows } : undefined })
+      const raw = Papa.parse<string[]>((await input.file.text()).replace(/^\uFEFF/, ''), { delimiter: ',', skipEmptyLines: true }).data
+      intakes.set(item.datasetId, { ownerId, record: item, prepared: valid ? { fields: preparedFields, rows } : undefined, raw })
       const upload = activity('Dataset uploaded', item.filename, { datasetId: item.datasetId, newState: 'Uploaded' })
       item.provenance = { uploadedAt: upload.at, version: '1' }
       item.status = valid ? 'Checked' : 'CheckFailed'
@@ -64,6 +67,35 @@ export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTi
       item.localTerms = [...item.localTerms.filter(row => row.term !== term), { ...existing, term, definition }]
       activity(existing?.definition ? 'Local term updated' : 'Local term documented', item.filename, { datasetId: id })
       return structuredClone(item)
+    },
+    async importTerms(id, file) {
+      const item = await intake(id)
+      if (item.status !== 'Checked') throw new ApiError(422, 'Definitions can be added to a checked dataset only.')
+      const parsed = parseDefinitions(await file.text())
+      if ('error' in parsed) throw new ApiError(422, parsed.error)
+      for (const row of parsed.terms) {
+        const existing = item.localTerms.find(term => term.term === row.term)
+        item.localTerms = [...item.localTerms.filter(term => term.term !== row.term),
+          { ...existing, term: row.term, definition: row.definition || existing?.definition || '' }]
+      }
+      activity('Local terms imported', item.filename, { datasetId: id })
+      return structuredClone(item)
+    },
+    async saveAnswers(id, answers) {
+      const item = await intake(id)
+      if (item.status !== 'Checked') throw new ApiError(422, 'Translations can be saved for a checked dataset only.')
+      const before = new Set((item.answerTranslations ?? []).filter(row => row.answer).map(row => row.value))
+      item.answerTranslations = structuredClone(answers)
+      if (answers.some(row => row.answer && !before.has(row.value))) activity('Answer translations confirmed', item.filename, { datasetId: id })
+      return structuredClone(item)
+    },
+    async translateAnswer(id, value, language) {
+      const item = await intake(id)
+      activity('Online translation requested', item.filename, { datasetId: id })
+      try { return await askMyMemory(value, language) }
+      catch (error) {
+        throw new ApiError(503, error instanceof Error && /limit|translate/.test(error.message) ? error.message : 'The online translator could not be reached.')
+      }
     },
     async prepare(id) {
       const item = await intake(id)
@@ -85,6 +117,7 @@ export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTi
         item.issues = ['Demo processing failed. Upload a new synthetic file to retry.']
         activity('Dataset preparation failed', item.filename, { datasetId: id, previousState: 'Processing', newState: 'ProcessFailed' })
       } else {
+        applyAnswers(intakes.get(id)?.raw, item, prepared.rows)
         item.status = 'AnalysisReady'
         item.analysisObjectId = 'demo-analysis-' + id
         item.fields = prepared.fields
@@ -109,4 +142,17 @@ export function createMockWorkflows({ waitFor, requests, projectTitle, datasetTi
       return review(updated)
     },
   }
+}
+
+// Confirmed translations replace the written answers in yes/no columns of the prepared rows.
+function applyAnswers(raw: string[][] | undefined, item: Intake, rows: Row[]) {
+  const confirmed = new Map((item.answerTranslations ?? []).filter(row => row.answer && row.answer !== 'Keep').map(row => [row.value, row.answer]))
+  if (!raw || !confirmed.size) return
+  const [headers = [], ...records] = raw
+  const columns = new Set((item.answerTranslations ?? []).flatMap(row => Object.keys(row.columns)))
+  records.forEach((record, index) => headers.forEach((header, position) => {
+    const answer = confirmed.get(record[position]?.trim() ?? '')
+    if (!answer || !columns.has(header.trim()) || !rows[index] || !(header.trim() in rows[index])) return
+    rows[index][header.trim()] = answer === 'Yes' ? true : answer === 'No' ? false : null
+  }))
 }

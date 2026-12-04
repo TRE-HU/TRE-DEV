@@ -1,5 +1,6 @@
 import { invalidResponse } from './client'
 import { record } from './decoders'
+import type { Answer, AnswerTranslation } from './answers'
 import { ApiError, type Access, type Dataset, type Field, type Project, type Readiness, type Request, type User } from './types'
 import type { Intake, Review } from './workflows'
 
@@ -92,6 +93,24 @@ export function dictionaryField(value: unknown): Field {
     acceptedTranslation: boolean(item.translation_accepted) ? optionalString(item.accepted_translation) : undefined,
     filterable: boolean(item.cohort_filter_enabled) && dataType !== 'text' }
 }
+export function answerTranslation(value: unknown): AnswerTranslation {
+  const item = object(value)
+  const columns = Object.fromEntries(Object.entries(object(item.columns)).map(([name, total]) => [name, count(total)]))
+  const suggestion = item.suggestion == null ? undefined : choice(item.suggestion, ['Yes', 'No', 'Unknown'] as const)
+  const suggestedBy = item.suggested_by == null ? undefined : choice(item.suggested_by, ['built-in dictionary', 'online translator'] as const)
+  const answer: Answer | undefined = item.answer == null ? undefined : choice(item.answer, ['Yes', 'No', 'Unknown', 'Keep'] as const)
+  return {
+    value: string(item.value),
+    columns,
+    total: count(item.total),
+    language: optionalString(item.language),
+    suggestion,
+    suggestedBy,
+    onlineText: optionalString(item.online_text),
+    answer,
+    decidedBy: optionalString(item.decided_by),
+  }
+}
 export function coordinatorDataset(value: unknown, detail = true): Intake {
   const item = object(value)
   const dataset = disclosure(item)
@@ -113,5 +132,7 @@ export function coordinatorDataset(value: unknown, detail = true): Intake {
       return { term: string(term.term), definition: string(term.definition) }
     }) : [],
     provenance: { uploadedAt: dataset.createdAt, checksum: /^[\da-f]{64}$/i.test(checksum) ? { algorithm: 'SHA-256', value: checksum } : undefined },
+    detectedTerms: report && Array.isArray(report.detected_site_terms) ? items(report.detected_site_terms, string) : undefined,
+    answerTranslations: detail && Array.isArray(item.answer_translations) ? items(item.answer_translations, answerTranslation) : undefined,
   }
 }

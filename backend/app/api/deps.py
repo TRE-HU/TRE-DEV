@@ -14,6 +14,7 @@ from app.core.exceptions import UnauthorizedError
 from app.core.security import AuthenticatedPrincipal, TREIdentityProvider
 from app.services.notifications import AsyncNotificationService
 from app.services.storage import ObjectStorage, build_storage
+from app.services.translation import LocalClinicalTranslationService, TranslationProvider
 
 bearer_scheme = HTTPBearer(
     auto_error=False,
@@ -34,6 +35,11 @@ def get_storage() -> ObjectStorage:
 @lru_cache
 def get_notification_service() -> AsyncNotificationService:
     return AsyncNotificationService(get_settings())
+
+
+@lru_cache
+def get_translator() -> TranslationProvider:
+    return LocalClinicalTranslationService(get_settings())
 
 
 def get_current_user(

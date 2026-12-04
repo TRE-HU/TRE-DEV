@@ -68,3 +68,8 @@ class DomainValidationError(TREError):
 class PayloadTooLargeError(TREError):
     status_code = 413
     code = "payload_too_large"
+
+
+class ServiceUnavailableError(TREError):
+    status_code = 503
+    code = "service_unavailable"

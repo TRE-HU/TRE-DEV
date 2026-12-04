@@ -103,6 +103,32 @@ export function createFastApi(config: ApiConfig): TreApi {
         scoped(result, result.dataset_id === dataset)
         return ownIntake(dataset)
       },
+      async importTerms(dataset, file) {
+        const form = new FormData()
+        form.set('file', file)
+        await json<unknown>(datasetPath(dataset) + '/local-terms/import', Array.isArray, 'POST', form)
+        return ownIntake(dataset)
+      },
+      async saveAnswers(dataset, answers) {
+        const payload = answers.map(row => ({
+          value: row.value,
+          columns: row.columns,
+          total: row.total,
+          language: row.language ?? null,
+          suggestion: row.suggestion ?? null,
+          suggested_by: row.suggestedBy ?? null,
+          online_text: row.onlineText ?? null,
+          answer: row.answer ?? null,
+          decided_by: row.decidedBy ?? null,
+        }))
+        const result = await write(datasetPath(dataset) + '/answer-translations', { items: payload }, object)
+        scoped(result, result.dataset_id === dataset)
+        return ownIntake(dataset)
+      },
+      async translateAnswer(dataset, value, language) {
+        const result = await write(datasetPath(dataset) + '/answer-translations/suggest', { value, language }, object)
+        return string(result.translated_text)
+      },
       async prepare(dataset) {
         const result = await write(datasetPath(dataset) + '/prepare', undefined, object)
         scoped(result, result.dataset_id === dataset && result.is_prepared === true)
@@ -196,16 +222,21 @@ export function createFastApi(config: ApiConfig): TreApi {
       if (input.groupField) throw new ApiError(422, 'The analysis service does not support a separate grouping field.')
       const result = await write(projectPath(view.projectId) + '/views/' + id(view.viewId) + '/charts', {
         chart_type: input.type.toLowerCase(), title: input.title, x_field: input.xField,
-        y_field: input.aggregation === 'count' ? undefined : input.yField,
+        y_field: input.type === 'Scatter' || input.aggregation !== 'count' ? input.yField : undefined,
         aggregation: input.aggregation === 'mean' ? 'avg' : input.aggregation,
       }, object, signal)
       const spec = object(result.spec)
       scoped(spec, spec.project_id === view.projectId && spec.view_id === view.viewId)
       const data = object(result.data)
-      const points = items(data.series, value => {
-        const bucket = object(value)
-        return { x: string(bucket.label), y: finite(bucket.value) }
-      })
+      const points = input.type === 'Scatter'
+        ? items(data.points, value => {
+          const point = object(value)
+          return { x: String(finite(point.x)), y: finite(point.y) }
+        })
+        : items(data.series, value => {
+          const bucket = object(value)
+          return { x: string(bucket.label), y: finite(bucket.value) }
+        })
       return { viewId: view.viewId, matchedCount: view.preview?.total ?? 0, series: points.length ? [{ name: 'All records', points }] : [] }
     },
     async eligibility(projectId, dataset, signal) {

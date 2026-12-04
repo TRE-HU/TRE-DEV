@@ -185,8 +185,9 @@ class Dataset(Base):
     row_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     column_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
-    # Check report & Cohort Builder governance controls
+    # Check report, answer translations & Cohort Builder governance controls
     check_report_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    answer_translations_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     cohort_builder_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     min_cohort_size: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_prepared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

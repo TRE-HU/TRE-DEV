@@ -33,7 +33,12 @@ export function validateChart(fields: Field[], selected: string[], input: ChartI
   if (input.type === 'Line' && !['date', 'number'].includes(x.dataType)) {
     throw new ApiError(422, 'A line chart needs a date or numeric X-axis.')
   }
-  if (input.aggregation !== 'count' && !allowed.some(field => field.fieldId === input.yField && field.dataType === 'number')) {
+  if (input.type === 'Scatter') {
+    if (x.dataType !== 'number') throw new ApiError(422, 'A scatter plot needs a numeric X-axis.')
+    if (!allowed.some(field => field.fieldId === input.yField && field.dataType === 'number')) {
+      throw new ApiError(422, 'Choose a numeric Y-axis for a scatter plot.')
+    }
+  } else if (input.aggregation !== 'count' && !allowed.some(field => field.fieldId === input.yField && field.dataType === 'number')) {
     throw new ApiError(422, 'Choose a numeric Y-axis for this aggregation.')
   }
   if (input.groupField && !allowed.some(field => field.fieldId === input.groupField && ['category', 'boolean'].includes(field.dataType))) {
@@ -42,6 +47,23 @@ export function validateChart(fields: Field[], selected: string[], input: ChartI
 }
 
 export function aggregate(rows: Row[], viewId: string, input: ChartInput): Chart {
+  if (input.type === 'Scatter') {
+    const groups = new Map<string, { x: string; y: number }[]>()
+    for (const row of rows) {
+      const x = row[input.xField]
+      const y = input.yField ? row[input.yField] : null
+      if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) continue
+      const group = input.groupField ? String(row[input.groupField] ?? 'Missing') : 'All records'
+      const list = groups.get(group) ?? []
+      list.push({ x: String(x), y })
+      groups.set(group, list)
+    }
+    const series = Array.from(groups, ([name, points]) => ({
+      name,
+      points: points.sort((a, b) => Number(a.x) - Number(b.x)),
+    }))
+    return { viewId, matchedCount: rows.length, series }
+  }
   const groups = new Map<string, Map<string, { total: number; count: number }>>()
   for (const row of rows) {
     const x = row[input.xField]

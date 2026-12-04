@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import uuid
 from datetime import datetime
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.exceptions import DomainValidationError, ForbiddenError, NotFoundError, StateConflictError
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import (
@@ -99,11 +101,36 @@ def transform_column_values(
     raise DomainValidationError(f"Unsupported de-identification mode: {mode}")
 
 
+def _build_answer_override_map(
+    answer_translations: list[dict[str, Any]] | None,
+) -> dict[tuple[str, str], str]:
+    """Build (column_name, trimmed_raw_value) -> confirmed answer action ('Yes'|'No'|'Unknown'|'Keep')."""
+    overrides: dict[tuple[str, str], str] = {}
+    if not answer_translations:
+        return overrides
+    for item in answer_translations:
+        if not isinstance(item, dict):
+            continue
+        answer = item.get("answer")
+        raw_val = str(item.get("value") or "").strip()
+        if answer not in {"Yes", "No", "Unknown", "Keep"} or not raw_val:
+            continue
+        cols = item.get("columns") or {}
+        if isinstance(cols, dict):
+            for col_name in cols.keys():
+                c = str(col_name).strip()
+                if c:
+                    overrides[(c, raw_val)] = answer
+    return overrides
+
+
 def deidentify_csv_bytes(
     raw_bytes: bytes,
     field_defs: list[FieldDefinition],
     *,
     identifier_mode: str = "drop",
+    answer_translations: list[dict[str, Any]] | None = None,
+    salt: str = "ghtre-deid",
 ) -> tuple[bytes, list[str], int]:
     """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count)."""
     text = raw_bytes.decode("utf-8-sig")
@@ -113,6 +140,7 @@ def deidentify_csv_bytes(
 
     def_map = {f.field_name: f for f in field_defs}
     identifier_cols = {f.field_name for f in field_defs if f.is_identifier}
+    answer_overrides = _build_answer_override_map(answer_translations)
 
     kept_headers: list[str] = []
     for col in reader.fieldnames:
@@ -142,11 +170,22 @@ def deidentify_csv_bytes(
         for col in kept_headers:
             raw_val = row.get(col, "")
             if col in identifier_cols:
-                hashed = transform_column_values([raw_val], is_identifier=True, mode="hash")
+                hashed = transform_column_values([raw_val], is_identifier=True, mode="hash", salt=salt)
                 out_row[col] = hashed[0] if hashed else ""
             else:
-                dtype = def_map[col].data_type if col in def_map else "string"
-                out_row[col] = normalize_cell(col, raw_val, dtype)
+                trimmed = (raw_val or "").strip()
+                override = answer_overrides.get((col, trimmed))
+                if override == "Yes":
+                    out_row[col] = "Yes"
+                elif override == "No":
+                    out_row[col] = "No"
+                elif override == "Unknown":
+                    out_row[col] = ""
+                elif override == "Keep":
+                    out_row[col] = trimmed
+                else:
+                    dtype = def_map[col].data_type if col in def_map else "string"
+                    out_row[col] = normalize_cell(col, raw_val, dtype)
 
         if has_vl:
             raw_vl = (row.get("viral_load_copies_ml") or "").strip()
@@ -183,8 +222,9 @@ def deidentify_csv_bytes(
 class ProcessingService:
     """Implements UC-4 Process & De-identify (read-only origin -> new analysisObjectId) and UC-5 Prepare."""
 
-    def __init__(self, storage: ObjectStorage) -> None:
+    def __init__(self, storage: ObjectStorage, settings: Settings | None = None) -> None:
         self.storage = storage
+        self.settings = settings or get_settings()
 
     def process_and_deidentify(
         self,
@@ -221,8 +261,13 @@ class ProcessingService:
             if compute_sha256(raw_bytes) != ds.origin_sha256:
                 raise DomainValidationError("Origin vault integrity check failed (SHA-256 mismatch)")
 
+            confirmed_translations = json.loads(ds.answer_translations_json or "[]")
             analysis_bytes, out_headers, row_count = deidentify_csv_bytes(
-                raw_bytes, list(ds.fields), identifier_mode=identifier_mode
+                raw_bytes,
+                list(ds.fields),
+                identifier_mode=identifier_mode,
+                answer_translations=confirmed_translations,
+                salt=self.settings.deid_hash_salt,
             )
 
             # Write brand-new analysis object via Soft WORM put_new; originObjectId is never touched

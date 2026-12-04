@@ -26,5 +26,5 @@ test('production JavaScript excludes demo roles, sign-in controls and fixtures',
   assert.doesNotMatch(bundle, /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}/)
   assert.ok(bundle.includes('/download-eligibility'), 'Governed eligibility must be bundled.')
   assert.ok(bundle.includes('/auth/me') && bundle.includes('/datasets/upload'), 'The confirmed FastAPI profile must be bundled.')
-  assert.doesNotMatch(bundle, /data:text\/csv|kisumu_baseline_raw/)
+  assert.doesNotMatch(bundle, /data:text\/csv|kisumu_baseline_raw|mymemory\.translated\.net/i)
 })

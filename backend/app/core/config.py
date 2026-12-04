@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
     max_explore_rows: int = 500
     default_min_cohort_size: int = 1
+    deid_hash_salt: str = "ghtre-deid"
+    translation_api_url: str = "https://api.mymemory.translated.net/get"
     cors_origins: str = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5500,http://127.0.0.1:8080"
 
     # Async notification webhook (optional; never blocks HTTP decision responses)

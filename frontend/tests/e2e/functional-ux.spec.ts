@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { missingDateCsv, selectDemoCsv } from './upload-fixtures'
+import { answerQuestionsLater, missingDateCsv, selectDemoCsv } from './upload-fixtures'
 
 const name = 'Synthetic February cohort'
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main navigation' })
@@ -74,6 +74,7 @@ test('connected file workflow, independent catalogue, scoped decisions and match
   await page.getByLabel('Schema profile').selectOption('kisumu')
   await page.getByLabel('This file contains synthetic data only').check()
   await page.getByRole('button', { name: 'Upload dataset' }).click()
+  await answerQuestionsLater(page)
   await expect(page.getByText('31 rows × 5 columns')).toBeVisible()
   await expect(page.getByText('demo-origin-2', { exact: true })).toBeVisible()
   await expect(page.getByText('Simulated upload completed.')).toBeVisible()

@@ -33,7 +33,7 @@ export type ViewInput = { selectedColumns: string[]; filters: Filter[] }
 export type View = ViewInput & { viewId: string; projectId: string; datasetId: string; preview?: Page<Row> }
 export type Page<T> = { items: T[]; total: number; page: number; pageSize: number; suppressed?: boolean }
 export type ChartInput = {
-  type: 'Bar' | 'Line'; title: string; xField: string; yField?: string; groupField?: string
+  type: 'Bar' | 'Line' | 'Scatter' | 'Pie'; title: string; xField: string; yField?: string; groupField?: string
   aggregation: 'count' | 'sum' | 'mean'
 }
 export type Series = { name: string; points: { x: string; y: number }[] }
