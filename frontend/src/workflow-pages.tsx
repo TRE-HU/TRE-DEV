@@ -7,6 +7,8 @@ import { ApiError } from './api/types'
 import { Dictionary } from './catalogue'
 import { ActivityTable, AuditReference, DatasetAuditTabs, ProvenanceDetails } from './activity'
 import { PageTitle, Pager, State, Status, errorMessage, useResource } from './ui'
+import { findAnswers, languages, parseDefinitions } from './api/answers'
+import { AnswerTranslations, QuestionPrompt, openQuestions, type Question } from './questions'
 
 const intakeUrl = (id: string, step: string) => '/coordinator/datasets/' + encodeURIComponent(id) + '/' + step
 const reviewUrl = (id: string) => '/custodian/requests/' + encodeURIComponent(id)
@@ -23,6 +25,12 @@ export function UploadDataset() {
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState<'checking' | 'uploading'>()
+  // Option A: translate yes/no answers. Option B: optional local definitions file.
+  const [translate, setTranslate] = useState(true)
+  const [language, setLanguage] = useState('auto')
+  const [terms, setTerms] = useState<{ file: File; count: number }>()
+  const [termsError, setTermsError] = useState('')
+  const termsInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadRequest = useRef<AbortController | undefined>(undefined)
   const navigate = useNavigate()
@@ -61,9 +69,11 @@ export function UploadDataset() {
     try {
       const result = await api.workflows.upload(input, controller.signal)
       if (controller.signal.aborted) return
+      const notes = result.status === 'Checked' ? await applyUploadOptions(result.datasetId, input.file, result.fields ?? []) : []
+      if (controller.signal.aborted) return
       navigate(intakeUrl(result.datasetId, 'check'), { state: { uploaded: {
         datasetId: result.datasetId, provenance: result.provenance, objectId: result.objectId,
-      } } })
+      }, askQuestions: result.status === 'Checked', notes } })
     }
     catch (error) {
       if (controller.signal.aborted) return
@@ -79,6 +89,41 @@ export function UploadDataset() {
       if (!controller.signal.aborted) setBusy(undefined)
     }
   }
+  // After a successful upload: import the definitions file (B) and record answers that need translating (A).
+  // A failure here never undoes the upload; it is reported on the check screen instead.
+  async function applyUploadOptions(datasetId: string, upload: File, fields: Intake['fields'] & object) {
+    const notes: string[] = []
+    if (terms && api.workflows.importTerms) {
+      try { await api.workflows.importTerms(datasetId, terms.file) }
+      catch (error) { notes.push('The definitions file was not imported: ' + errorMessage(error)) }
+    }
+    if (translate && api.workflows.saveAnswers) {
+      const found = findAnswers(await upload.text(), fields.filter(field => field.dataType === 'boolean').map(field => field.fieldId),
+        fields.filter(field => field.isIdentifier).map(field => field.fieldId), language)
+      if (found.length) {
+        try { await api.workflows.saveAnswers(datasetId, found) }
+        catch (error) { notes.push('Answers to translate were not saved: ' + errorMessage(error)) }
+      }
+    }
+    return notes
+  }
+  async function chooseTerms(next?: File) {
+    setTermsError(''); setTerms(undefined)
+    if (!next) return
+    const parsed = parseDefinitions(await next.text())
+    if ('error' in parsed) { setTermsError(parsed.error + ' Download the template to see the layout.'); return }
+    setTerms({ file: next, count: parsed.terms.length })
+  }
+  function downloadTemplate() {
+    const csv = 'term,definition\nLDL,"Lower than detectable limit: the lab found no virus. Not a missing value."\nCCC,Comprehensive Care Centre (the HIV clinic)\n'
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+    link.download = 'local_definitions_template.csv'
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+  const options = !!api.workflows.saveAnswers || !!api.workflows.importTerms
+
   return <section className="workspace" data-screen="S-03">
     <PageTitle title="Upload dataset" icon={<Upload size={20} />}><Link className="button" to="/coordinator/datasets">My datasets</Link></PageTitle>
     <form className="panel workflow-form" onSubmit={submit}><h2>Study dataset</h2><div className="panel-body">
@@ -113,6 +158,28 @@ export function UploadDataset() {
           }} /> This file contains synthetic data only</label>
           <p>Demo files are inspected locally. Use fictional data only. No file is transferred.</p></>}
       </fieldset>
+      {options && <fieldset className="upload-options" disabled={!!busy}><legend>Upload options</legend>
+        {api.workflows.saveAnswers && <div className="upload-option">
+          <h3>Option A · Translate answers to English</h3>
+          <p>Finds yes/no answers written in another language (for example Ndiyo, हाँ or nahi) and asks you to confirm each one in English.</p>
+          <label className="check"><input type="checkbox" checked={translate} onChange={event => setTranslate(event.target.checked)} /> Look for answers to translate</label>
+          <label>Language of the answers<select value={language} disabled={!translate} onChange={event => setLanguage(event.target.value)}>
+            <option value="auto">Work it out from the answers</option>{languages.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select></label>
+          <p className="hint">Known words are suggested from a built-in dictionary.{api.workflows.translateAnswer && ' For other words you can ask an online translator, one word at a time. Only that word is sent.'} You confirm every answer.</p>
+        </div>}
+        {api.workflows.importTerms && <div className="upload-option">
+          <h3>Option B · Local definitions (optional)</h3>
+          <p>Upload your site's abbreviations and their meanings, so you are not asked about each one.</p>
+          <label htmlFor="definitions-file">Local terms file</label>
+          <p id="definitions-format" className="hint">A CSV with two columns named term and definition.</p>
+          <input ref={termsInput} id="definitions-file" type="file" accept=".csv,text/csv" aria-describedby="definitions-format" onChange={event => void chooseTerms(event.currentTarget.files?.[0])} />
+          {terms && <p className="actions" aria-live="polite"><strong>{terms.file.name}</strong><span>{terms.count} definition(s)</span>
+            <button type="button" onClick={() => { void chooseTerms(); if (termsInput.current) termsInput.current.value = '' }}>Remove definitions file</button></p>}
+          {termsError && <p className="field-error" role="alert" data-screen="S-03e">{termsError}</p>}
+          <div className="actions"><button type="button" onClick={downloadTemplate}>Download a blank template</button></div>
+        </div>}
+      </fieldset>}
       {report && <CheckReport report={report} title="Preliminary file checks" />}
       {error && <p role="alert" data-screen={conflict ? 'S-03e' : undefined} className="field-error">{error}</p>}
       {busy && <State loading />}
@@ -185,6 +252,8 @@ export function IntakePage({ step }: { step: keyof typeof intakeScreens }) {
   const { datasetId = '' } = useParams()
   const location = useLocation()
   const uploaded = location.state?.uploaded as Pick<Intake, 'datasetId' | 'provenance' | 'objectId'> | undefined
+  const askQuestions = step === 'check' && uploaded?.datasetId === datasetId && location.state?.askQuestions === true
+  const notes = (uploaded?.datasetId === datasetId ? location.state?.notes : undefined) as string[] | undefined
   const load = useCallback((signal: AbortSignal) => api.workflows.intake(datasetId, signal), [api, datasetId])
   const resource = useResource(load, datasetId + ':' + step)
   useEffect(() => { if (resource.error) onError(resource.error) }, [resource.error, onError])
@@ -194,20 +263,46 @@ export function IntakePage({ step }: { step: keyof typeof intakeScreens }) {
     {resource.data && <DatasetAuditTabs id={datasetId} />}
     {!resource.data ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
       <>{uploaded?.datasetId === datasetId && <p className="scope-note" role="status">{(import.meta.env.DEV && api.demo) ? 'Simulated upload completed.' : 'Upload accepted by the server.'}</p>}
+        {notes?.map(note => <p key={note} className="field-error">{note}</p>)}
         <IntakeDetails key={datasetId + ':' + step} item={{ ...resource.data,
           objectId: resource.data.objectId ?? (uploaded?.datasetId === datasetId ? uploaded.objectId : undefined), provenance: {
           ...(uploaded?.datasetId === datasetId ? uploaded.provenance : undefined), ...resource.data.provenance,
-        } }} step={step} reload={resource.retry} /></>}
+        } }} step={step} reload={resource.retry} askQuestions={askQuestions} /></>}
   </section>
 }
 
-function IntakeDetails({ item, step, reload }: { item: Intake; step: keyof typeof intakeScreens; reload: () => void }) {
+function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; step: keyof typeof intakeScreens; reload: () => void; askQuestions?: boolean }) {
   const { api, onError } = useTre()
   const [term, setTerm] = useState(item.localTerms[0]?.term ?? '')
   const [definition, setDefinition] = useState(item.localTerms[0]?.definition ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Open questions (answers to translate, terms to define) are asked one at a time in a pop-up.
+  const [questions, setQuestions] = useState<Question[]>()
+  const asked = useRef(false)
+  const waiting = item.status === 'Checked' ? openQuestions(item).length : 0
+  const location = useLocation()
   const navigate = useNavigate()
+  useEffect(() => {
+    if (askQuestions && !asked.current && item.status === 'Checked') {
+      asked.current = true
+      const open = openQuestions(item)
+      if (open.length) setQuestions(open)
+      // Ask only once after upload, even when the page reloads the dataset.
+      navigate(location.pathname, { replace: true, state: { ...location.state, askQuestions: false } })
+    }
+  }, [askQuestions, item, navigate, location.pathname, location.state])
+  const closeQuestions = () => { setQuestions(undefined); reload() }
+  const ask = (list = openQuestions(item)) => { if (list.length) setQuestions(list) }
+  async function importTerms(file?: File) {
+    if (!file || !api.workflows.importTerms) return
+    const parsed = parseDefinitions(await file.text())
+    if ('error' in parsed) { setError(parsed.error); return }
+    setBusy(true); setError('')
+    try { await api.workflows.importTerms(item.datasetId, file); reload() }
+    catch (error) { setError(errorMessage(error)); onError(error) }
+    finally { setBusy(false) }
+  }
   const checked = item.status === 'Checked'
   const readyToPrepare = checked && item.localTerms.every(row => row.definition.trim())
 
@@ -243,6 +338,11 @@ function IntakeDetails({ item, step, reload }: { item: Intake; step: keyof typeo
     {step === 'check' && item.checkReport && <div data-screen={item.status === 'CheckFailed' ? 'S-04e' : undefined}>
       <CheckReport report={item.checkReport} title={(import.meta.env.DEV && api.demo) ? 'Simulated structural check report' : 'Server structural check report'} /></div>}
     {item.issues.length > 0 && (!item.checkReport || step !== 'check') && <ul data-screen={item.status === 'CheckFailed' ? 'S-04e' : undefined}>{item.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+    {questions && <QuestionPrompt item={item} questions={questions} onClose={closeQuestions} />}
+    {waiting > 0 && <p className="scope-note attention" role="status">{waiting} question(s) about this dataset still need an answer.{' '}
+      <button onClick={() => ask()}>Answer {waiting} open question(s)</button></p>}
+    {step !== 'prepare' && item.answerTranslations && <AnswerTranslations item={item}
+      onReview={() => ask(openQuestions(item, { allAnswers: !openQuestions(item, { terms: false }).length, terms: false }))} />}
     {step === 'check' && <div className="actions">
       {checked && <Link className="button primary" to={intakeUrl(item.datasetId, 'local-terms')}>Document local terms</Link>}
       {checked && <Link className="button" to={intakeUrl(item.datasetId, 'prepare')}>Preparation</Link>}
@@ -253,6 +353,9 @@ function IntakeDetails({ item, step, reload }: { item: Intake; step: keyof typeo
         <button type="button" onClick={() => { setTerm(row.term); setDefinition(row.definition) }}>{row.term}</button>
         {' '}{row.definition || 'Definition required'}{row.acceptedTranslation && ' · ' + row.acceptedTranslation}
         {row.translationStatus && ' · ' + row.translationStatus}</li>)}</ul>}
+      {api.workflows.importTerms && <><label>Import local terms file
+        <input type="file" accept=".csv,text/csv" aria-describedby="terms-file-format" disabled={busy} onChange={event => { void importTerms(event.currentTarget.files?.[0]); event.currentTarget.value = '' }} /></label>
+        <p id="terms-file-format" className="hint">A CSV with two columns named term and definition. Terms you have already defined are kept.</p></>}
       <label>Local term<input value={term} onChange={event => setTerm(event.target.value)} required /></label>
       <label>Definition<textarea value={definition} onChange={event => setDefinition(event.target.value)} required /></label>
       {error && <p className="field-error" role="alert" data-screen="S-05e">{error}</p>}

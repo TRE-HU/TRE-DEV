@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { selectDemoCsv } from './upload-fixtures'
+import { answerQuestionsLater, selectDemoCsv } from './upload-fixtures'
 
 test('coordinator dataset activity follows real simulated transitions in reverse chronological order', async ({ page }, info) => {
   test.slow()
@@ -8,6 +8,7 @@ test('coordinator dataset activity follows real simulated transitions in reverse
   await page.getByRole('link', { name: 'Upload dataset' }).click()
   await selectDemoCsv(page)
   await page.getByRole('button', { name: 'Upload dataset' }).click()
+  await answerQuestionsLater(page)
   await expect(page.getByText('Simulated upload completed.')).toBeVisible()
   await expect(page.getByText('Server upload receipt')).toHaveCount(0)
   await page.getByRole('link', { name: 'Document local terms' }).click()

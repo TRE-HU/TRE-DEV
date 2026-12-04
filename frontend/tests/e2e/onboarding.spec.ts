@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { missingDateCsv, selectDemoCsv } from './upload-fixtures'
+import { answerQuestionsLater, missingDateCsv, selectDemoCsv } from './upload-fixtures'
 
 async function details(page: Page, role: string) {
   await page.getByRole('radio', { name: role }).check()
@@ -132,6 +132,7 @@ test('approved coordinator completes documented check and prepare screens with s
   await page.getByRole('link', { name: 'Upload another dataset' }).click()
   await selectDemoCsv(page)
   await page.getByRole('button', { name: 'Upload dataset' }).click()
+  await answerQuestionsLater(page)
   await page.getByRole('link', { name: 'Document local terms' }).click()
   await page.getByRole('button', { name: 'Save term and continue' }).click()
   await expect(page.getByRole('alert')).toContainText('Enter a local term and definition.')

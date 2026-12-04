@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "type-check": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/unit/analysis.test.ts tests/unit/roles.test.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/unit/analysis.test.ts tests/unit/roles.test.ts tests/unit/answers.test.ts",
     "test:production": "node --test tests/production/bundle.test.mjs",
     "test:e2e": "playwright test",
     "test:visual": "playwright test --grep @visual"

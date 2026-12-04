@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
-from pydantic import BaseModel, ConfigDict
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FieldDefinitionOut(BaseModel):
@@ -75,10 +75,41 @@ class DatasetSummaryOut(BaseModel):
     created_at: datetime
 
 
+class AnswerTranslationItem(BaseModel):
+    value: str
+    columns: dict[str, int] = Field(default_factory=dict)
+    total: int = 0
+    language: str | None = None
+    suggestion: Literal["Yes", "No", "Unknown"] | None = None
+    suggested_by: Literal["built-in dictionary", "online translator"] | None = None
+    online_text: str | None = None
+    answer: Literal["Yes", "No", "Unknown", "Keep"] | None = None
+    decided_by: str | None = None
+
+
+class AnswerTranslationsSaveRequest(BaseModel):
+    items: list[AnswerTranslationItem]
+
+
+class AnswerTranslationsOut(BaseModel):
+    dataset_id: str
+    items: list[AnswerTranslationItem]
+
+
+class AnswerTranslationSuggestRequest(BaseModel):
+    value: str
+    language: str
+
+
+class AnswerTranslationSuggestOut(BaseModel):
+    translated_text: str
+
+
 class DatasetDetailOut(DatasetSummaryOut):
     check_report: dict[str, Any]
     fields: list[FieldDefinitionOut]
     local_terms: list[LocalTermOut]
+    answer_translations: list[AnswerTranslationItem] = Field(default_factory=list)
 
 
 class ProcessDatasetRequest(BaseModel):

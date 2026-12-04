@@ -8,13 +8,18 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_app_settings, get_current_user, get_storage
+from app.api.deps import get_app_settings, get_current_user, get_storage, get_translator
 from app.core.config import Settings
 from app.core.database import get_db
 from app.core.exceptions import DomainValidationError, ForbiddenError, StateConflictError
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import Dataset, DatasetStatus, UserRole
 from app.schemas.datasets import (
+    AnswerTranslationItem,
+    AnswerTranslationsOut,
+    AnswerTranslationsSaveRequest,
+    AnswerTranslationSuggestOut,
+    AnswerTranslationSuggestRequest,
     DatasetDetailOut,
     DatasetGovernanceUpdate,
     DatasetSummaryOut,
@@ -30,6 +35,7 @@ from app.services.governance import GovernanceService
 from app.services.intake import DEFAULT_REQUIRED_COLUMNS, IntakeService
 from app.services.processing import ProcessingService
 from app.services.storage import ObjectStorage
+from app.services.translation import TranslationProvider
 
 router = APIRouter(prefix="/api/v1", tags=["FAIR Catalogue & Inbound Airlock"])
 
@@ -84,11 +90,13 @@ def _serialize_dataset_detail(ds: Dataset, principal: AuthenticatedPrincipal) ->
         fields_out.append(out)
 
     summary = _serialize_dataset_summary(ds, principal)
+    raw_answers = json.loads(ds.answer_translations_json or "[]") if include_internals else []
     return DatasetDetailOut(
         **summary.model_dump(),
         check_report=json.loads(ds.check_report_json or "{}") if include_internals else {},
         fields=fields_out,
         local_terms=[LocalTermOut.model_validate(t) for t in ds.local_terms],
+        answer_translations=[AnswerTranslationItem.model_validate(a) for a in raw_answers],
     )
 
 
@@ -356,6 +364,58 @@ def update_dataset_governance(
 
 
 @router.post(
+    "/datasets/{dataset_id}/answer-translations",
+    response_model=AnswerTranslationsOut,
+    summary="Option A (TRE-08): save coordinator-reviewed yes/no answer translations on a Checked dataset",
+)
+def save_answer_translations(
+    dataset_id: str,
+    body: AnswerTranslationsSaveRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
+    translator: TranslationProvider = Depends(get_translator),
+) -> AnswerTranslationsOut:
+    service = IntakeService(storage=storage, settings=settings, translator=translator)
+    saved = service.save_answer_translations(
+        db,
+        principal,
+        dataset_id,
+        [item.model_dump() for item in body.items],
+    )
+    return AnswerTranslationsOut(
+        dataset_id=dataset_id,
+        items=[AnswerTranslationItem.model_validate(item) for item in saved],
+    )
+
+
+@router.post(
+    "/datasets/{dataset_id}/answer-translations/suggest",
+    response_model=AnswerTranslationSuggestOut,
+    summary="Option A (TRE-08): server-side online translation suggestion for one non-English answer value",
+)
+def suggest_answer_translation(
+    dataset_id: str,
+    body: AnswerTranslationSuggestRequest,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
+    translator: TranslationProvider = Depends(get_translator),
+) -> AnswerTranslationSuggestOut:
+    service = IntakeService(storage=storage, settings=settings, translator=translator)
+    translated = service.suggest_answer_translation(
+        db,
+        principal,
+        dataset_id,
+        value=body.value,
+        language=body.language,
+    )
+    return AnswerTranslationSuggestOut(translated_text=translated)
+
+
+@router.post(
     "/datasets/{dataset_id}/process",
     response_model=DatasetDetailOut,
     summary="UC-4 Read-only de-identification -> new analysisObjectId (originObjectId untouched)",
@@ -366,8 +426,9 @@ def process_dataset(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> DatasetDetailOut:
-    service = ProcessingService(storage=storage)
+    service = ProcessingService(storage=storage, settings=settings)
     ds = service.process_and_deidentify(
         db,
         principal,
