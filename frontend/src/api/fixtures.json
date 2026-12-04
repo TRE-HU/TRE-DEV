@@ -1,0 +1,840 @@
+{
+  "baseline": {
+    "fields": [
+      {
+        "fieldId": "age",
+        "label": "Age",
+        "dataType": "number",
+        "description": "Age in years at baseline."
+      },
+      {
+        "fieldId": "sex",
+        "label": "Sex",
+        "dataType": "category",
+        "description": "Reported sex.",
+        "allowedValues": [
+          "F",
+          "M"
+        ]
+      },
+      {
+        "fieldId": "visit_date",
+        "label": "Visit date",
+        "dataType": "date",
+        "description": "Date of the baseline study visit.",
+        "acceptedTranslation": "Tarehe ya ziara → Visit date"
+      },
+      {
+        "fieldId": "cd4_count",
+        "label": "CD4 count",
+        "dataType": "number",
+        "description": "CD4 cells per cubic millimetre."
+      },
+      {
+        "fieldId": "vl_suppressed",
+        "label": "Viral load suppressed",
+        "dataType": "boolean",
+        "description": "Prepared suppression indicator.",
+        "allowedValues": [
+          "true",
+          "false"
+        ]
+      },
+      {
+        "fieldId": "phq9_total",
+        "label": "PHQ-9 total",
+        "dataType": "number",
+        "description": "Total score for answered questionnaire items."
+      },
+      {
+        "fieldId": "phq9_severity",
+        "label": "PHQ-9 severity",
+        "dataType": "category",
+        "description": "Prepared severity category.",
+        "allowedValues": [
+          "None-minimal",
+          "Mild",
+          "Moderate",
+          "Moderately severe",
+          "Severe"
+        ]
+      }
+    ],
+    "rows": [
+      {
+        "age": 21,
+        "sex": "M",
+        "visit_date": "2025-02-01",
+        "cd4_count": null,
+        "vl_suppressed": null,
+        "phq9_total": 0,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 28,
+        "sex": "F",
+        "visit_date": "2025-02-02",
+        "cd4_count": 269,
+        "vl_suppressed": true,
+        "phq9_total": 7,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 35,
+        "sex": "F",
+        "visit_date": "2025-02-03",
+        "cd4_count": 298,
+        "vl_suppressed": true,
+        "phq9_total": 14,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 42,
+        "sex": "M",
+        "visit_date": "2025-02-04",
+        "cd4_count": 327,
+        "vl_suppressed": true,
+        "phq9_total": 21,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 49,
+        "sex": "F",
+        "visit_date": "2025-02-05",
+        "cd4_count": 356,
+        "vl_suppressed": false,
+        "phq9_total": 3,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 56,
+        "sex": "F",
+        "visit_date": "2025-02-06",
+        "cd4_count": 385,
+        "vl_suppressed": true,
+        "phq9_total": 10,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 63,
+        "sex": "M",
+        "visit_date": "2025-02-07",
+        "cd4_count": 414,
+        "vl_suppressed": true,
+        "phq9_total": 17,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 27,
+        "sex": "F",
+        "visit_date": "2025-02-08",
+        "cd4_count": 443,
+        "vl_suppressed": true,
+        "phq9_total": 24,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 34,
+        "sex": "F",
+        "visit_date": "2025-02-09",
+        "cd4_count": 472,
+        "vl_suppressed": false,
+        "phq9_total": 6,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 41,
+        "sex": "M",
+        "visit_date": "2025-02-10",
+        "cd4_count": 501,
+        "vl_suppressed": null,
+        "phq9_total": 13,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 48,
+        "sex": "F",
+        "visit_date": "2025-02-11",
+        "cd4_count": 530,
+        "vl_suppressed": true,
+        "phq9_total": 20,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 55,
+        "sex": "F",
+        "visit_date": "2025-02-12",
+        "cd4_count": 559,
+        "vl_suppressed": true,
+        "phq9_total": 2,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 62,
+        "sex": "M",
+        "visit_date": "2025-02-13",
+        "cd4_count": 588,
+        "vl_suppressed": false,
+        "phq9_total": 9,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 26,
+        "sex": "F",
+        "visit_date": "2025-02-14",
+        "cd4_count": 617,
+        "vl_suppressed": true,
+        "phq9_total": 16,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 33,
+        "sex": "F",
+        "visit_date": "2025-02-01",
+        "cd4_count": 646,
+        "vl_suppressed": true,
+        "phq9_total": 23,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 40,
+        "sex": "M",
+        "visit_date": "2025-02-02",
+        "cd4_count": null,
+        "vl_suppressed": true,
+        "phq9_total": 5,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 47,
+        "sex": "F",
+        "visit_date": "2025-02-03",
+        "cd4_count": 704,
+        "vl_suppressed": false,
+        "phq9_total": 12,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 54,
+        "sex": "F",
+        "visit_date": "2025-02-04",
+        "cd4_count": 733,
+        "vl_suppressed": true,
+        "phq9_total": 19,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 61,
+        "sex": "M",
+        "visit_date": "2025-02-05",
+        "cd4_count": 762,
+        "vl_suppressed": null,
+        "phq9_total": 1,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 25,
+        "sex": "F",
+        "visit_date": "2025-02-06",
+        "cd4_count": 791,
+        "vl_suppressed": true,
+        "phq9_total": 8,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 32,
+        "sex": "F",
+        "visit_date": "2025-02-07",
+        "cd4_count": 240,
+        "vl_suppressed": false,
+        "phq9_total": 15,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 39,
+        "sex": "M",
+        "visit_date": "2025-02-08",
+        "cd4_count": 269,
+        "vl_suppressed": true,
+        "phq9_total": 22,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 46,
+        "sex": "F",
+        "visit_date": "2025-02-09",
+        "cd4_count": 298,
+        "vl_suppressed": true,
+        "phq9_total": 4,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 53,
+        "sex": "F",
+        "visit_date": "2025-02-10",
+        "cd4_count": 327,
+        "vl_suppressed": true,
+        "phq9_total": 11,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 60,
+        "sex": "M",
+        "visit_date": "2025-02-11",
+        "cd4_count": 356,
+        "vl_suppressed": false,
+        "phq9_total": 18,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 24,
+        "sex": "F",
+        "visit_date": "2025-02-12",
+        "cd4_count": 385,
+        "vl_suppressed": true,
+        "phq9_total": 0,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 31,
+        "sex": "F",
+        "visit_date": "2025-02-13",
+        "cd4_count": 414,
+        "vl_suppressed": true,
+        "phq9_total": 7,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 38,
+        "sex": "M",
+        "visit_date": "2025-02-14",
+        "cd4_count": 443,
+        "vl_suppressed": null,
+        "phq9_total": 14,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 45,
+        "sex": "F",
+        "visit_date": "2025-02-01",
+        "cd4_count": 472,
+        "vl_suppressed": false,
+        "phq9_total": 21,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 52,
+        "sex": "F",
+        "visit_date": "2025-02-02",
+        "cd4_count": 501,
+        "vl_suppressed": true,
+        "phq9_total": 3,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 59,
+        "sex": "M",
+        "visit_date": "2025-02-03",
+        "cd4_count": null,
+        "vl_suppressed": true,
+        "phq9_total": 10,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 23,
+        "sex": "F",
+        "visit_date": "2025-02-04",
+        "cd4_count": 559,
+        "vl_suppressed": true,
+        "phq9_total": 17,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 30,
+        "sex": "F",
+        "visit_date": "2025-02-05",
+        "cd4_count": 588,
+        "vl_suppressed": false,
+        "phq9_total": 24,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 37,
+        "sex": "M",
+        "visit_date": "2025-02-06",
+        "cd4_count": 617,
+        "vl_suppressed": true,
+        "phq9_total": 6,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 44,
+        "sex": "F",
+        "visit_date": "2025-02-07",
+        "cd4_count": 646,
+        "vl_suppressed": true,
+        "phq9_total": 13,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 51,
+        "sex": "F",
+        "visit_date": "2025-02-08",
+        "cd4_count": 675,
+        "vl_suppressed": true,
+        "phq9_total": 20,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 58,
+        "sex": "M",
+        "visit_date": "2025-02-09",
+        "cd4_count": 704,
+        "vl_suppressed": null,
+        "phq9_total": 2,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 22,
+        "sex": "F",
+        "visit_date": "2025-02-10",
+        "cd4_count": 733,
+        "vl_suppressed": true,
+        "phq9_total": 9,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 29,
+        "sex": "F",
+        "visit_date": "2025-02-11",
+        "cd4_count": 762,
+        "vl_suppressed": true,
+        "phq9_total": 16,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 36,
+        "sex": "M",
+        "visit_date": "2025-02-12",
+        "cd4_count": 791,
+        "vl_suppressed": true,
+        "phq9_total": 23,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 43,
+        "sex": "F",
+        "visit_date": "2025-02-13",
+        "cd4_count": 240,
+        "vl_suppressed": false,
+        "phq9_total": 5,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 50,
+        "sex": "F",
+        "visit_date": "2025-02-14",
+        "cd4_count": 269,
+        "vl_suppressed": true,
+        "phq9_total": 12,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 57,
+        "sex": "M",
+        "visit_date": "2025-02-01",
+        "cd4_count": 298,
+        "vl_suppressed": true,
+        "phq9_total": 19,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 21,
+        "sex": "F",
+        "visit_date": "2025-02-02",
+        "cd4_count": 327,
+        "vl_suppressed": true,
+        "phq9_total": 1,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 28,
+        "sex": "F",
+        "visit_date": "2025-02-03",
+        "cd4_count": 356,
+        "vl_suppressed": false,
+        "phq9_total": 8,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 35,
+        "sex": "M",
+        "visit_date": "2025-02-04",
+        "cd4_count": null,
+        "vl_suppressed": null,
+        "phq9_total": 15,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 42,
+        "sex": "F",
+        "visit_date": "2025-02-05",
+        "cd4_count": 414,
+        "vl_suppressed": true,
+        "phq9_total": 22,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 49,
+        "sex": "F",
+        "visit_date": "2025-02-06",
+        "cd4_count": 443,
+        "vl_suppressed": true,
+        "phq9_total": 4,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 56,
+        "sex": "M",
+        "visit_date": "2025-02-07",
+        "cd4_count": 472,
+        "vl_suppressed": false,
+        "phq9_total": 11,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 63,
+        "sex": "F",
+        "visit_date": "2025-02-08",
+        "cd4_count": 501,
+        "vl_suppressed": true,
+        "phq9_total": 18,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 27,
+        "sex": "F",
+        "visit_date": "2025-02-09",
+        "cd4_count": 530,
+        "vl_suppressed": true,
+        "phq9_total": 0,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 34,
+        "sex": "M",
+        "visit_date": "2025-02-10",
+        "cd4_count": 559,
+        "vl_suppressed": true,
+        "phq9_total": 7,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 41,
+        "sex": "F",
+        "visit_date": "2025-02-11",
+        "cd4_count": 588,
+        "vl_suppressed": false,
+        "phq9_total": 14,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 48,
+        "sex": "F",
+        "visit_date": "2025-02-12",
+        "cd4_count": 617,
+        "vl_suppressed": true,
+        "phq9_total": 21,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 55,
+        "sex": "M",
+        "visit_date": "2025-02-13",
+        "cd4_count": 646,
+        "vl_suppressed": null,
+        "phq9_total": 3,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 62,
+        "sex": "F",
+        "visit_date": "2025-02-14",
+        "cd4_count": 675,
+        "vl_suppressed": true,
+        "phq9_total": 10,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 26,
+        "sex": "F",
+        "visit_date": "2025-02-01",
+        "cd4_count": 704,
+        "vl_suppressed": false,
+        "phq9_total": 17,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 33,
+        "sex": "M",
+        "visit_date": "2025-02-02",
+        "cd4_count": 733,
+        "vl_suppressed": true,
+        "phq9_total": 24,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 40,
+        "sex": "F",
+        "visit_date": "2025-02-03",
+        "cd4_count": 762,
+        "vl_suppressed": true,
+        "phq9_total": 6,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 47,
+        "sex": "F",
+        "visit_date": "2025-02-04",
+        "cd4_count": 791,
+        "vl_suppressed": true,
+        "phq9_total": 13,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 54,
+        "sex": "M",
+        "visit_date": "2025-02-05",
+        "cd4_count": null,
+        "vl_suppressed": false,
+        "phq9_total": 20,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 61,
+        "sex": "F",
+        "visit_date": "2025-02-06",
+        "cd4_count": 269,
+        "vl_suppressed": true,
+        "phq9_total": 2,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 25,
+        "sex": "F",
+        "visit_date": "2025-02-07",
+        "cd4_count": 298,
+        "vl_suppressed": true,
+        "phq9_total": 9,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 32,
+        "sex": "M",
+        "visit_date": "2025-02-08",
+        "cd4_count": 327,
+        "vl_suppressed": null,
+        "phq9_total": 16,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 39,
+        "sex": "F",
+        "visit_date": "2025-02-09",
+        "cd4_count": 356,
+        "vl_suppressed": false,
+        "phq9_total": 23,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 46,
+        "sex": "F",
+        "visit_date": "2025-02-10",
+        "cd4_count": 385,
+        "vl_suppressed": true,
+        "phq9_total": 5,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 53,
+        "sex": "M",
+        "visit_date": "2025-02-11",
+        "cd4_count": 414,
+        "vl_suppressed": true,
+        "phq9_total": 12,
+        "phq9_severity": "Moderate"
+      },
+      {
+        "age": 60,
+        "sex": "F",
+        "visit_date": "2025-02-12",
+        "cd4_count": 443,
+        "vl_suppressed": true,
+        "phq9_total": 19,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 24,
+        "sex": "F",
+        "visit_date": "2025-02-13",
+        "cd4_count": 472,
+        "vl_suppressed": false,
+        "phq9_total": 1,
+        "phq9_severity": "None-minimal"
+      },
+      {
+        "age": 31,
+        "sex": "M",
+        "visit_date": "2025-02-14",
+        "cd4_count": 501,
+        "vl_suppressed": true,
+        "phq9_total": 8,
+        "phq9_severity": "Mild"
+      },
+      {
+        "age": 38,
+        "sex": "F",
+        "visit_date": "2025-02-01",
+        "cd4_count": 530,
+        "vl_suppressed": true,
+        "phq9_total": 15,
+        "phq9_severity": "Moderately severe"
+      },
+      {
+        "age": 45,
+        "sex": "F",
+        "visit_date": "2025-02-02",
+        "cd4_count": 559,
+        "vl_suppressed": true,
+        "phq9_total": 22,
+        "phq9_severity": "Severe"
+      },
+      {
+        "age": 52,
+        "sex": "M",
+        "visit_date": "2025-02-03",
+        "cd4_count": 588,
+        "vl_suppressed": null,
+        "phq9_total": 4,
+        "phq9_severity": "None-minimal"
+      }
+    ]
+  },
+  "survey": {
+    "fields": [
+      {
+        "fieldId": "study_year",
+        "label": "Study year",
+        "dataType": "number",
+        "description": "Year of the survey."
+      },
+      {
+        "fieldId": "region",
+        "label": "Region",
+        "dataType": "category",
+        "allowedValues": [
+          "Coastal",
+          "Central",
+          "Western"
+        ]
+      },
+      {
+        "fieldId": "sample_size",
+        "label": "Sample size",
+        "dataType": "number"
+      }
+    ],
+    "rows": [
+      {
+        "study_year": 2020,
+        "region": "Coastal",
+        "sample_size": 40
+      },
+      {
+        "study_year": 2021,
+        "region": "Central",
+        "sample_size": 47
+      },
+      {
+        "study_year": 2022,
+        "region": "Western",
+        "sample_size": 54
+      },
+      {
+        "study_year": 2023,
+        "region": "Coastal",
+        "sample_size": 61
+      },
+      {
+        "study_year": 2024,
+        "region": "Central",
+        "sample_size": 68
+      },
+      {
+        "study_year": 2020,
+        "region": "Western",
+        "sample_size": 75
+      },
+      {
+        "study_year": 2021,
+        "region": "Coastal",
+        "sample_size": 82
+      },
+      {
+        "study_year": 2022,
+        "region": "Central",
+        "sample_size": 89
+      },
+      {
+        "study_year": 2023,
+        "region": "Western",
+        "sample_size": 96
+      },
+      {
+        "study_year": 2024,
+        "region": "Coastal",
+        "sample_size": 103
+      },
+      {
+        "study_year": 2020,
+        "region": "Central",
+        "sample_size": 110
+      },
+      {
+        "study_year": 2021,
+        "region": "Western",
+        "sample_size": 117
+      },
+      {
+        "study_year": 2022,
+        "region": "Coastal",
+        "sample_size": 124
+      },
+      {
+        "study_year": 2023,
+        "region": "Central",
+        "sample_size": 131
+      },
+      {
+        "study_year": 2024,
+        "region": "Western",
+        "sample_size": 138
+      },
+      {
+        "study_year": 2020,
+        "region": "Coastal",
+        "sample_size": 145
+      },
+      {
+        "study_year": 2021,
+        "region": "Central",
+        "sample_size": 152
+      },
+      {
+        "study_year": 2022,
+        "region": "Western",
+        "sample_size": 159
+      }
+    ]
+  }
+}

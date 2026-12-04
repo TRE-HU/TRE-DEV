@@ -1,0 +1,4 @@
+patient_id,age,visit_date,sex,viral_load_copies_ml,cd4_count
+SYN-1,30,2025-02-01,F,LDL,440
+SYN-2,32,2025-02-03,F,132,530
+SYN-3,42,2025-02-05,M,N/A,99999
