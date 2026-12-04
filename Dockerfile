@@ -46,7 +46,7 @@ COPY backend/alembic.ini ./alembic.ini
 COPY backend/alembic ./alembic
 COPY --from=frontend-build /frontend/dist ./frontend_dist
 
-RUN mkdir -p /tmp/tre_vault && chown -R 10001:10001 /app /tmp/tre_vault
+RUN mkdir -p /tmp/tre_vault /var/lib/tre_vault && chown -R 10001:10001 /app /tmp/tre_vault /var/lib/tre_vault
 
 USER 10001:10001
 EXPOSE 8080
