@@ -1,28 +1,31 @@
-# Local / AWS EC2 Docker Compose stack matching infra/modules/compute/userdata.sh.tftpl
+# Local / AWS EC2 full-stack Docker Compose stack (React SPA + FastAPI + Postgres + Soft-WORM Vault)
 services:
   tre-app:
     build:
-      context: .
+      context: ..
+      dockerfile: Dockerfile
       args:
         GIT_SHA: local-compose
+        VITE_TRE_ENVIRONMENT: development
+        VITE_TRE_API_BASE: /api/v1
+        VITE_TRE_API_CONTRACT: fastapi
+        VITE_TRE_LOGIN_URL: /api/v1/auth/login
+        VITE_TRE_CREDENTIALS: same-origin
+        VITE_TRE_CSRF_COOKIE: tre_csrf
     ports:
       - "8080:8080"
     environment:
       TRE_ENVIRONMENT: dev
       TRE_DATABASE_URL: postgresql+psycopg://tre:tre_dev_change_me@postgres:5432/tre
-      TRE_STORAGE_BACKEND: s3
-      TRE_S3_ENDPOINT_URL: http://minio:9000
-      TRE_S3_BUCKET: ghtre-vault
-      TRE_S3_ACCESS_KEY: treminio
-      TRE_S3_SECRET_KEY: treminio_change_me
-      TRE_S3_FORCE_PATH_STYLE: "true"
+      TRE_STORAGE_BACKEND: local
+      TRE_LOCAL_STORAGE_DIR: /var/lib/tre_vault
       TRE_AUTH_MODE: dev_stub
       TRE_JWT_SECRET: local-compose-only-change-in-staging-32bytes!
+    volumes:
+      - vaultdata:/var/lib/tre_vault
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
-        condition: service_started
     restart: unless-stopped
 
   postgres:
@@ -40,16 +43,6 @@ services:
       retries: 10
     restart: unless-stopped
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: treminio
-      MINIO_ROOT_PASSWORD: treminio_change_me
-    volumes:
-      - miniodata:/data
-    restart: unless-stopped
-
 volumes:
   pgdata:
-  miniodata:
+  vaultdata:

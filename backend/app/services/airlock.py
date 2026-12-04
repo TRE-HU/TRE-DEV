@@ -43,6 +43,7 @@ class DownloadPayload:
     data: bytes
     sha256: str
     object_id: str
+    audit_receipt: str
 
 
 def check_download_gate(access_request: AccessRequest | None) -> bool:
@@ -112,7 +113,7 @@ class OutboundAirlockService:
         if ds.analysis_sha256 and actual_sha != ds.analysis_sha256:
             raise DomainValidationError("Analysis object integrity check failed")
 
-        AuditService.record(
+        audit_entry = AuditService.record(
             db,
             action="downloaded",
             actor_id=principal.user_id,
@@ -134,6 +135,7 @@ class OutboundAirlockService:
             data=data,
             sha256=actual_sha,
             object_id=ds.analysis_object_id,
+            audit_receipt=audit_entry.record_id,
         )
 
     # ---------- Path B: Outbound Airlock Request / Review / Export ----------
@@ -358,7 +360,7 @@ class OutboundAirlockService:
 
         export_req.download_count += 1
         sha = compute_sha256(payload_bytes)
-        AuditService.record(
+        audit_entry = AuditService.record(
             db,
             action="airlock_exported",
             actor_id=principal.user_id,
@@ -381,4 +383,5 @@ class OutboundAirlockService:
             data=payload_bytes,
             sha256=sha,
             object_id=ds.analysis_object_id,
+            audit_receipt=audit_entry.record_id,
         )

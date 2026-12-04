@@ -41,6 +41,18 @@ class Settings(BaseSettings):
     oidc_issuer: str = ""
     oidc_audience: str = "tre-api"
     oidc_jwks_url: str = ""
+    oidc_token_url: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = ""
+
+    # Cookie CSRF protection & account verification
+    csrf_cookie_name: str = "tre_csrf"
+    enforce_csrf_token: bool = False
+    verification_token_expire_hours: int = 24
+
+    # Optional built React SPA directory (set in full-stack Docker/AWS deployments)
+    frontend_dist_dir: str = ""
 
     # Operational limits & privacy controls (Safe Outputs + OWASP A10)
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB

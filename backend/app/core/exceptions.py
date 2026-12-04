@@ -5,9 +5,17 @@ class TREError(Exception):
     status_code: int = 400
     code: str = "tre_error"
 
-    def __init__(self, detail: str, *, code: str | None = None, status_code: int | None = None):
+    def __init__(
+        self,
+        detail: str,
+        *,
+        code: str | None = None,
+        status_code: int | None = None,
+        field_errors: dict[str, str] | None = None,
+    ):
         super().__init__(detail)
         self.detail = detail
+        self.field_errors = field_errors
         if code is not None:
             self.code = code
         if status_code is not None:
@@ -41,6 +49,13 @@ class StateConflictError(TREError):
 
     status_code = 409
     code = "state_conflict"
+
+
+class GoneError(TREError):
+    """Expired or already-consumed verification token/link."""
+
+    status_code = 410
+    code = "gone"
 
 
 class DomainValidationError(TREError):

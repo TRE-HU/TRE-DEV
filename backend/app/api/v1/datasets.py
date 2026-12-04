@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_app_settings, get_current_user, get_storage
 from app.core.config import Settings
 from app.core.database import get_db
-from app.core.exceptions import DomainValidationError
+from app.core.exceptions import DomainValidationError, ForbiddenError, StateConflictError
 from app.core.security import AuthenticatedPrincipal, require_roles
-from app.models.entities import Dataset, UserRole
+from app.models.entities import Dataset, DatasetStatus, UserRole
 from app.schemas.datasets import (
     DatasetDetailOut,
     DatasetGovernanceUpdate,
@@ -23,8 +23,10 @@ from app.schemas.datasets import (
     LocalTermCreate,
     LocalTermOut,
     ProcessDatasetRequest,
+    ProjectDictionaryOut,
 )
 from app.services.audit import AuditService
+from app.services.governance import GovernanceService
 from app.services.intake import DEFAULT_REQUIRED_COLUMNS, IntakeService
 from app.services.processing import ProcessingService
 from app.services.storage import ObjectStorage
@@ -32,7 +34,20 @@ from app.services.storage import ObjectStorage
 router = APIRouter(prefix="/api/v1", tags=["FAIR Catalogue & Inbound Airlock"])
 
 
-def _serialize_dataset_summary(ds: Dataset) -> DatasetSummaryOut:
+def _can_see_intake_internals(principal: AuthenticatedPrincipal, ds: Dataset) -> bool:
+    """Server-side disclosure boundary: only owning Coordinator, Custodian, or Admin sees intake/origin internals."""
+    if principal.role in {UserRole.ADMIN, UserRole.CUSTODIAN}:
+        return True
+    if principal.role == UserRole.COORDINATOR and ds.uploaded_by == principal.user_id:
+        return True
+    return False
+
+
+def _serialize_dataset_summary(
+    ds: Dataset,
+    principal: AuthenticatedPrincipal | None = None,
+) -> DatasetSummaryOut:
+    include_internals = principal is None or _can_see_intake_internals(principal, ds)
     return DatasetSummaryOut(
         dataset_id=ds.dataset_id,
         title=ds.title,
@@ -42,10 +57,10 @@ def _serialize_dataset_summary(ds: Dataset) -> DatasetSummaryOut:
         data_model=ds.data_model,
         status=ds.status,
         file_name=ds.file_name,
-        origin_object_id=ds.origin_object_id,
-        origin_sha256=ds.origin_sha256,
-        analysis_object_id=ds.analysis_object_id,
-        analysis_sha256=ds.analysis_sha256,
+        origin_object_id=ds.origin_object_id if include_internals else "",
+        origin_sha256=ds.origin_sha256 if include_internals else "",
+        analysis_object_id=ds.analysis_object_id if include_internals else None,
+        analysis_sha256=ds.analysis_sha256 if include_internals else None,
         row_count=ds.row_count,
         column_count=ds.column_count,
         cohort_builder_enabled=ds.cohort_builder_enabled,
@@ -57,18 +72,21 @@ def _serialize_dataset_summary(ds: Dataset) -> DatasetSummaryOut:
 
 
 def _serialize_dataset_detail(ds: Dataset, principal: AuthenticatedPrincipal) -> DatasetDetailOut:
-    # TRE-08 / S2-IT-08: hide unreviewed machine-suggested translations from Researchers
+    include_internals = _can_see_intake_internals(principal, ds)
     fields_out: list[FieldDefinitionOut] = []
     for f in ds.fields:
+        # Server-side identifier & unaccepted-suggestion redaction outside intake/governance roles
+        if not include_internals and f.is_identifier:
+            continue
         out = FieldDefinitionOut.model_validate(f)
-        if principal.role == UserRole.RESEARCHER and not f.translation_accepted:
+        if not include_internals and not f.translation_accepted:
             out.suggested_translation = None
         fields_out.append(out)
 
-    summary = _serialize_dataset_summary(ds)
+    summary = _serialize_dataset_summary(ds, principal)
     return DatasetDetailOut(
         **summary.model_dump(),
-        check_report=json.loads(ds.check_report_json or "{}"),
+        check_report=json.loads(ds.check_report_json or "{}") if include_internals else {},
         fields=fields_out,
         local_terms=[LocalTermOut.model_validate(t) for t in ds.local_terms],
     )
@@ -126,13 +144,46 @@ def list_or_search_datasets(
     q: str | None = Query(default=None, description="Keyword search across title, description, site, tags"),
     status: str | None = Query(default=None),
     site: str | None = Query(default=None),
-    _principal: AuthenticatedPrincipal = Depends(get_current_user),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
 ) -> list[DatasetSummaryOut]:
     service = IntakeService(storage=storage)
     datasets = service.list_datasets(db, query=q, status=status, site=site)
-    return [_serialize_dataset_summary(d) for d in datasets]
+    return [_serialize_dataset_summary(d, principal) for d in datasets]
+
+
+@router.get(
+    "/coordinator/datasets",
+    response_model=list[DatasetSummaryOut],
+    summary="List datasets contributed by the authenticated Coordinator (owner-scoped server-side)",
+)
+def list_coordinator_datasets(
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+) -> list[DatasetSummaryOut]:
+    service = IntakeService(storage=storage)
+    datasets = service.list_coordinator_datasets(db, principal)
+    return [_serialize_dataset_summary(d, principal) for d in datasets]
+
+
+@router.get(
+    "/coordinator/datasets/{dataset_id}",
+    response_model=DatasetDetailOut,
+    summary="Inspect a Coordinator's own dataset intake detail, check report & dictionary",
+)
+def get_coordinator_dataset_detail(
+    dataset_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+) -> DatasetDetailOut:
+    require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+    service = IntakeService(storage=storage)
+    ds = service.get_dataset(db, dataset_id)
+    service.assert_coordinator_owner(principal, ds)
+    return _serialize_dataset_detail(ds, principal)
 
 
 @router.get("/datasets/{dataset_id}", response_model=DatasetDetailOut, summary="Inspect dataset metadata, check report & FAIR dictionary")
@@ -145,6 +196,39 @@ def get_dataset_detail(
     service = IntakeService(storage=storage)
     ds = service.get_dataset(db, dataset_id)
     return _serialize_dataset_detail(ds, principal)
+
+
+@router.get(
+    "/projects/{project_id}/datasets/{dataset_id}/dictionary",
+    response_model=ProjectDictionaryOut,
+    summary="Project-scoped safe analysis dictionary (requires membership, Approved DAR & AnalysisReady; strips identifiers server-side)",
+)
+def get_project_dataset_dictionary(
+    project_id: str,
+    dataset_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+) -> ProjectDictionaryOut:
+    gov = GovernanceService()
+    gov.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+    approved = gov.get_approved_request(db, project_id=project_id, dataset_id=dataset_id)
+    if approved is None:
+        raise ForbiddenError("Dictionary access requires an Approved Data Access Request for this project and dataset")
+
+    ds = IntakeService(storage=storage).get_dataset(db, dataset_id)
+    if ds.status != DatasetStatus.ANALYSIS_READY.value:
+        raise StateConflictError(f"Analysis dictionary unavailable: dataset status is '{ds.status}'")
+
+    safe_fields: list[FieldDefinitionOut] = []
+    for f in ds.fields:
+        if f.is_identifier:
+            continue
+        out = FieldDefinitionOut.model_validate(f)
+        if not f.translation_accepted:
+            out.suggested_translation = None
+        safe_fields.append(out)
+    return ProjectDictionaryOut(project_id=project_id, dataset_id=dataset_id, fields=safe_fields)
 
 
 @router.post(
@@ -248,7 +332,9 @@ def update_dataset_governance(
     storage: ObjectStorage = Depends(get_storage),
 ) -> DatasetSummaryOut:
     require_roles(principal, {UserRole.CUSTODIAN, UserRole.ADMIN, UserRole.COORDINATOR})
-    ds = IntakeService(storage=storage).get_dataset(db, dataset_id)
+    intake = IntakeService(storage=storage)
+    ds = intake.get_dataset(db, dataset_id)
+    intake.assert_coordinator_owner(principal, ds)
     if body.cohort_builder_enabled is not None:
         ds.cohort_builder_enabled = body.cohort_builder_enabled
     if body.min_cohort_size is not None:
@@ -266,7 +352,7 @@ def update_dataset_governance(
         commit=True,
     )
     db.refresh(ds)
-    return _serialize_dataset_summary(ds)
+    return _serialize_dataset_summary(ds, principal)
 
 
 @router.post(

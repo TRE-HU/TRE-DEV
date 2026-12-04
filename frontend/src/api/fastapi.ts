@@ -1,14 +1,17 @@
 import { createClient, invalidResponse } from './client'
+import type { Application, Profile } from './accounts'
+import type { ActivityEvent, Receipt } from './audit'
 import type { ApiConfig } from './config'
-import { record } from './decoders'
-import { accessRequest, boolean, coordinatorDataset, count, dictionaryField, disclosure, finite, items, object, project, session, string } from './fastapi-models'
+import { checks, pageOf, record } from './decoders'
+import { accessRequest, accessRequestReview, boolean, coordinatorDataset, count, dictionaryField, disclosure, finite, items, object, project, session, string } from './fastapi-models'
 import { readDownload } from './http'
-import { ApiError, type Dataset, type Request, type TreApi, type ViewInput } from './types'
-import type { Review } from './workflows'
+import { ApiError, type Dataset, type Page, type Request, type Row, type TreApi, type View, type ViewInput } from './types'
 
 const id = encodeURIComponent
 const datasetPath = (dataset: string) => '/datasets/' + id(dataset)
+const coordinatorDatasetPath = (dataset: string) => '/coordinator/datasets/' + id(dataset)
 const projectPath = (projectId: string) => '/projects/' + id(projectId)
+const accountPath = (applicationId: string) => '/account-applications/' + id(applicationId)
 const blocked = (feature: string) => async (): Promise<never> => {
   throw new ApiError(501, feature + ' is unavailable until the backend provides a compatible service.')
 }
@@ -45,17 +48,8 @@ export function createFastApi(config: ApiConfig): TreApi {
     return { ...item, accessStatus: relationship(requests, dataset)?.status ?? 'Not requested' }
   }
   async function ownIntake(dataset: string, signal?: AbortSignal) {
-    const caller = await current(signal)
-    if (caller.role !== 'Coordinator') throw new ApiError(403, 'This operation requires the coordinator workspace.')
-    const candidates = await list('/datasets', object, signal)
-    if (!candidates.some(item => item.dataset_id === dataset && item.uploaded_by === caller.userId)) {
-      throw new ApiError(404, 'This contributed dataset is unavailable.')
-    }
-    const item = await read(datasetPath(dataset), coordinatorDataset, signal)
+    const item = await read(coordinatorDatasetPath(dataset), coordinatorDataset, signal)
     return scoped(item, item.datasetId === dataset)
-  }
-  function reviewDetails(item: Request, datasetTitle = item.datasetId, projectTitle = item.projectId): Review {
-    return { ...item, datasetTitle, projectTitle, requesterName: item.requesterId ?? 'Requester unavailable' }
   }
 
   const api: TreApi = {
@@ -68,12 +62,31 @@ export function createFastApi(config: ApiConfig): TreApi {
     signOut: () => request('/auth/logout', async () => {}, { method: 'POST' }),
     me: current,
     accounts: {
-      apply: blocked('Account registration'), status: blocked('Account application status'),
-      resend: blocked('Verification email resend'), verify: blocked('Email verification'),
-      profile: blocked('Account profile'), updateProfile: blocked('Account profile updates'),
-      resolveInvitation: blocked('Invitation verification'),
+      apply: input => json<Application>('/account-applications', checks.application, 'POST', input),
+      async status(applicationId, signal) {
+        const item = await json<Application>(accountPath(applicationId), checks.application, 'GET', undefined, signal)
+        return scoped(item, item.applicationId === applicationId)
+      },
+      resend: applicationId => request(accountPath(applicationId) + '/resend', async () => {}, { method: 'POST' }),
+      verify: token => json<Application>('/account/email-verification', checks.application, 'POST', { token }),
+      profile: signal => json<Profile>('/account/profile', checks.profile, 'GET', undefined, signal),
+      updateProfile: changes => json<Profile>('/account/profile', checks.profile, 'PATCH', changes),
+      resolveInvitation: invitation => json<{ eligible: boolean }>('/account/invitations/check', checks.invitation, 'POST', { invitation }),
     },
-    audit: { list: blocked('Scoped activity'), verify: blocked('Audit receipt verification') },
+    audit: {
+      async list(scope, query, signal) {
+        const path = scope.kind === 'dataset' ? coordinatorDatasetPath(scope.id) + '/activity'
+          : scope.kind === 'request' ? '/custodian/access-requests/' + id(scope.id) + '/history'
+            : scope.kind === 'project' ? projectPath(scope.id) + '/activity'
+              : scope.kind === 'downloads' ? '/me/download-history' : '/me/activity'
+        const params = new URLSearchParams({
+          page: String(query.page), pageSize: String(query.pageSize), q: query.search, action: query.action,
+        })
+        const result = await json<Page<ActivityEvent>>(path + '?' + params, pageOf(checks.activity), 'GET', undefined, signal)
+        return scoped(result, result.page === query.page && result.pageSize <= query.pageSize && result.items.length <= result.pageSize)
+      },
+      verify: reference => json<Receipt>('/audit-receipts/' + id(reference), checks.receipt),
+    },
     workflows: {
       async upload(input, signal) {
         const form = new FormData()
@@ -83,50 +96,46 @@ export function createFastApi(config: ApiConfig): TreApi {
         form.set('site', input.sourceInstitution ?? '')
         return write('/datasets/upload', form, coordinatorDataset, signal)
       },
-      async datasets(signal) {
-        const caller = await current(signal)
-        if (caller.role !== 'Coordinator') throw new ApiError(403, 'This operation requires the coordinator workspace.')
-        return (await list('/datasets', object, signal)).filter(item => item.uploaded_by === caller.userId)
-          .map(item => coordinatorDataset(item, false))
-      },
+      datasets: signal => list('/coordinator/datasets', value => coordinatorDataset(value, false), signal),
       intake: ownIntake,
       async saveTerm(dataset, term, definition) {
-        await ownIntake(dataset)
         const result = await write(datasetPath(dataset) + '/local-terms', { term, definition }, object)
         scoped(result, result.dataset_id === dataset)
         return ownIntake(dataset)
       },
       async prepare(dataset) {
-        await ownIntake(dataset)
         const result = await write(datasetPath(dataset) + '/prepare', undefined, object)
         scoped(result, result.dataset_id === dataset && result.is_prepared === true)
         return ownIntake(dataset)
       },
       async process(dataset) {
-        await ownIntake(dataset)
         const result = await write(datasetPath(dataset) + '/process', {}, coordinatorDataset)
         return scoped(result, result.datasetId === dataset)
       },
       async reviewQueue(signal) {
-        const [requests, datasets] = await Promise.all([list('/access-requests', accessRequest, signal), catalogue(signal)])
+        const [rawRequests, datasets] = await Promise.all([list('/access-requests', object, signal), catalogue(signal)])
         const titles = new Map(datasets.map(dataset => [dataset.datasetId, dataset.title]))
-        return requests.map(item => reviewDetails(item, titles.get(item.datasetId)))
+        return rawRequests.map(raw => {
+          const req = accessRequest(raw)
+          return accessRequestReview(raw, titles.get(req.datasetId))
+        })
       },
       async review(requestId, signal) {
-        const item = (await list('/access-requests', accessRequest, signal)).find(item => item.requestId === requestId)
-        if (!item) throw new ApiError(404, 'This access request is unavailable.')
+        const raw = (await list('/access-requests', object, signal)).find(item => item.request_id === requestId)
+        if (!raw) throw new ApiError(404, 'This access request is unavailable.')
+        const item = accessRequest(raw)
         const [dataset, ownerProject] = await Promise.all([
           catalogueItem(item.datasetId, signal), read(projectPath(item.projectId), project, signal),
         ])
-        return reviewDetails(item, dataset.title, scoped(ownerProject, ownerProject.projectId === item.projectId).title)
+        return accessRequestReview(raw, dataset.title, scoped(ownerProject, ownerProject.projectId === item.projectId).title)
       },
       async decide(requestId, decision, reason, downloadAllowed) {
         const result = await write('/access-requests/' + id(requestId) + '/review', {
           decision: decision === 'Approved' ? 'approve' : 'deny', reason,
           download_allowed: decision === 'Approved' && downloadAllowed === true,
         }, object)
-        const item = accessRequest(result.access_request)
-        return scoped(reviewDetails(item), item.requestId === requestId && item.status === decision)
+        const review = accessRequestReview(result.access_request)
+        return scoped(review, review.requestId === requestId && review.status === decision)
       },
     },
     projects: signal => list('/projects', project, signal),
@@ -154,10 +163,8 @@ export function createFastApi(config: ApiConfig): TreApi {
     },
     metadata,
     async dictionary(projectId, dataset, signal) {
-      const item = await metadata(projectId, dataset, signal)
-      if (item.accessStatus !== 'Approved' || item.readiness !== 'AnalysisReady') return []
-      const result = await read(datasetPath(dataset), object, signal)
-      scoped(result, result.dataset_id === dataset)
+      const result = await read(projectPath(projectId) + datasetPath(dataset) + '/dictionary', object, signal)
+      scoped(result, result.project_id === projectId && result.dataset_id === dataset)
       return items(result.fields, dictionaryField).filter(field => !field.isIdentifier)
     },
     requests: projectRequests,
@@ -169,12 +176,21 @@ export function createFastApi(config: ApiConfig): TreApi {
       const item = object(value)
       return { id: string(item.notification_id), message: string(item.message), createdAt: string(item.created_at) }
     }, signal),
-    createView: (projectId, dataset, input, signal) => preview(projectId, dataset, input, 1, 25, signal),
-    preview,
-    rows: async (view, page, size) => {
-      const value = view.preview
-      if (!value || value.page !== page || value.pageSize !== size) throw invalidResponse()
-      return value
+    createView: (projectId, dataset, input, signal) => createAuthoritativeView(projectId, dataset, input, signal),
+    async rows(view, page, size, signal) {
+      if (view.preview && view.preview.page === page && view.preview.pageSize === size) return view.preview
+      const params = new URLSearchParams({ page: String(page), pageSize: String(size) })
+      const result = await read(projectPath(view.projectId) + '/views/' + id(view.viewId) + '/rows?' + params, object, signal)
+      const suppressed = boolean(result.suppressed)
+      const rows = decodeRows(result.items, view.selectedColumns)
+      if (rows.length > size || (suppressed && rows.length)) throw invalidResponse()
+      return {
+        items: rows,
+        total: suppressed ? 0 : count(result.total),
+        page: count(result.page),
+        pageSize: count(result.pageSize),
+        suppressed,
+      }
     },
     async chart(view, input, signal) {
       if (input.groupField) throw new ApiError(422, 'The analysis service does not support a separate grouping field.')
@@ -204,7 +220,14 @@ export function createFastApi(config: ApiConfig): TreApi {
   }
   return api
 
-  async function preview(projectId: string, dataset: string, input: ViewInput, page: number, size: number, signal?: AbortSignal) {
+  function decodeRows(rawItems: unknown, selectedColumns: string[]): Row[] {
+    return items(rawItems, value => {
+      const row = object(value)
+      return Object.fromEntries(selectedColumns.map(field => [field, row[field] === undefined ? null : string(row[field])]))
+    })
+  }
+
+  async function createAuthoritativeView(projectId: string, dataset: string, input: ViewInput, signal?: AbortSignal): Promise<View> {
     const rowFilters = input.filters.flatMap(filter => {
       if (filter.value !== undefined) return [{ field: filter.fieldId, op: 'eq', value: filter.value }]
       return [
@@ -214,18 +237,17 @@ export function createFastApi(config: ApiConfig): TreApi {
     })
     const result = await write(projectPath(projectId) + '/views', {
       dataset_id: dataset, selected_columns: input.selectedColumns, row_filters: rowFilters,
-      limit: size, offset: (page - 1) * size,
+      limit: 25, offset: 0,
     }, object, signal)
     scoped(result, result.project_id === projectId && result.dataset_id === dataset)
     const suppressed = boolean(result.suppressed)
     const selectedColumns = items(result.selected_columns, string)
     if (selectedColumns.some(field => !input.selectedColumns.includes(field))) throw invalidResponse()
-    const rows = items(result.rows, value => {
-      const row = object(value)
-      return Object.fromEntries(selectedColumns.map(field => [field, row[field] === undefined ? null : string(row[field])]))
-    })
-    if (rows.length > size || (suppressed && rows.length)) throw invalidResponse()
-    return { viewId: string(result.view_id), projectId, datasetId: dataset, selectedColumns, filters: input.filters,
-      preview: { items: rows, total: suppressed ? 0 : count(result.matched_row_count), page, pageSize: size, suppressed } }
+    const rows = decodeRows(result.rows, selectedColumns)
+    if (rows.length > 25 || (suppressed && rows.length)) throw invalidResponse()
+    return {
+      viewId: string(result.view_id), projectId, datasetId: dataset, selectedColumns, filters: input.filters,
+      preview: { items: rows, total: suppressed ? 0 : count(result.matched_row_count), page: 1, pageSize: 25, suppressed },
+    }
   }
 }

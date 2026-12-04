@@ -70,6 +70,14 @@ class OutboundAirlockStatus(str, enum.Enum):
     REVOKED = "Revoked"
 
 
+class AccountApplicationStatus(str, enum.Enum):
+    PENDING_EMAIL = "PendingEmail"
+    PENDING_INSTITUTIONAL_REVIEW = "PendingInstitutionalReview"
+    APPROVED = "Approved"
+    REJECTED = "Rejected"
+    SUSPENDED = "Suspended"
+
+
 class User(Base):
     """A5 User (generalized by Coordinator, Researcher, Custodian roles)."""
 
@@ -80,7 +88,59 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     site: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    organization: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    department: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    position: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    institution_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AccountApplication(Base):
+    """Account onboarding application with email verification and institutional review."""
+
+    __tablename__ = "account_applications"
+
+    application_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_uuid)
+    requested_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    assigned_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(40), default=AccountApplicationStatus.PENDING_EMAIL.value, nullable=False, index=True
+    )
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    organization: Mapped[str] = mapped_column(String(200), nullable=False)
+    department: Mapped[str] = mapped_column(String(200), nullable=False)
+    position: Mapped[str] = mapped_column(String(200), nullable=False)
+    country: Mapped[str] = mapped_column(String(120), nullable=False)
+    affiliation: Mapped[str] = mapped_column(Text, nullable=False)
+    interests: Mapped[str | None] = mapped_column(Text, nullable=True)
+    orcid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    invitation_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    institution_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    verification_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.user_id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class AccountInvitation(Base):
+    """Role-scoped sponsor/governance invitation codes (stored only as SHA-256 hash)."""
+
+    __tablename__ = "account_invitations"
+
+    invitation_id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_uuid)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    allowed_role: Mapped[str] = mapped_column(String(32), default="Custodian", nullable=False)
+    organization: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    is_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.user_id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

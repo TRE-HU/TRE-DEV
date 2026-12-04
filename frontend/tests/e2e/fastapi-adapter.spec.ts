@@ -18,8 +18,10 @@ const field = {
   is_identifier: false, cohort_filter_enabled: true, translation_accepted: false,
 }
 const access = {
-  request_id: 'a', project_id: 'p', dataset_id: 'd', requester_id: 'r', purpose: 'Review outcomes',
-  benefit: 'Inform follow-up design', status: 'Approved', download_allowed: true, created_at: at,
+  request_id: 'a', project_id: 'p', dataset_id: 'd', requester_id: 'r', requester_name: 'Researcher QA',
+  requester_institution: institution, purpose: 'Review outcomes',
+  benefit: 'Inform follow-up design', status: 'Approved', download_allowed: true,
+  decision_audit_reference: 'aud-decision-1', created_at: at,
 }
 
 const capture = (page: Page, path: string) => page.screenshot({ path, animations: 'disabled' })
@@ -66,8 +68,8 @@ test('coordinator sends actual multipart bytes and shows only server check resul
       blocking_errors: ["Required column 'visit_date' is missing"], warnings: [], missing_value_counts: {} },
     fields: [], local_terms: [] }
   await page.route(api + '/auth/me', route => route.fulfill({ json: { ...user, user_id: 'c', role: 'coordinator', name: 'Coordinator QA' } }))
-  await page.route(api + '/datasets', route => route.fulfill({ json: [base] }))
-  await page.route(api + '/datasets/d', route => route.fulfill({ json: base }))
+  await page.route(api + '/coordinator/datasets', route => route.fulfill({ json: [base] }))
+  await page.route(api + '/coordinator/datasets/d', route => route.fulfill({ json: base }))
   let attempts = 0
   await page.route(api + '/datasets/upload', route => {
     const upload = route.request()
@@ -98,30 +100,42 @@ test('coordinator sends actual multipart bytes and shows only server check resul
   await capture(page, info.outputPath('server-check-report.png'))
 })
 
-test('project views use backend offset, complete-view charts and authorized attachments @visual', async ({ page }, info) => {
+test('project views paginate existing AnalysisView, render complete-view charts and verified download receipts @visual', async ({ page }, info) => {
   await page.route(api + '/auth/me', route => route.fulfill({ json: user }))
   await page.route(api + '/projects', route => route.fulfill({ json: [project] }))
   await page.route(api + '/datasets', route => route.fulfill({ json: [dataset] }))
-  await page.route(api + '/datasets/d', route => route.fulfill({ json: { ...dataset, fields: [field] } }))
+  await page.route(api + '/projects/p/datasets/d/dictionary', route => route.fulfill({
+    json: { project_id: 'p', dataset_id: 'd', fields: [field] },
+  }))
   await page.route(api + '/access-requests?*', route => {
     expect(new URL(route.request().url()).searchParams.get('project_id')).toBe('p')
     return route.fulfill({ json: [access] })
   })
-  let requestedOffset = -1
+  let viewsCreated = 0
+  let requestedPage = 0
   await page.route(api + '/projects/p/views', route => {
     expect(route.request().method()).toBe('POST')
     const body = route.request().postDataJSON()
-    expect(body).toMatchObject({ dataset_id: 'd', selected_columns: ['score'], row_filters: [], limit: 25 })
-    requestedOffset = body.offset
-    return route.fulfill({ status: 201, json: { view_id: 'v-' + body.offset, project_id: 'p', dataset_id: 'd',
+    expect(body).toMatchObject({ dataset_id: 'd', selected_columns: ['score'], row_filters: [], limit: 25, offset: 0 })
+    viewsCreated++
+    return route.fulfill({ status: 201, json: { view_id: 'v-1', project_id: 'p', dataset_id: 'd',
       selected_columns: ['score'], matched_row_count: 28, suppressed: false,
-      rows: Array.from({ length: body.offset ? 3 : 25 }, () => ({ score: '25.5' })) } })
+      rows: Array.from({ length: 25 }, () => ({ score: '25.5' })) } })
   })
-  await page.route(/\/api\/v1\/projects\/p\/views\/v-\d+\/charts$/, route => {
+  await page.route(/\/api\/v1\/projects\/p\/views\/v-1\/rows\?/, route => {
+    expect(route.request().method()).toBe('GET')
+    const query = new URL(route.request().url()).searchParams
+    requestedPage = Number(query.get('page'))
+    return route.fulfill({ json: {
+      items: Array.from({ length: 3 }, () => ({ score: '25.5' })),
+      total: 28, page: requestedPage, pageSize: 25, suppressed: false,
+    } })
+  })
+  await page.route(api + '/projects/p/views/v-1/charts', route => {
     expect(route.request().method()).toBe('POST')
     expect(route.request().postDataJSON()).toMatchObject({ chart_type: 'bar', x_field: 'score', aggregation: 'count' })
     return route.fulfill({ status: 201, json: {
-      spec: { project_id: 'p', view_id: route.request().url().split('/').at(-2) },
+      spec: { project_id: 'p', view_id: 'v-1' },
       data: { series: [{ label: '25.5', value: 28, count: 28 }] },
     } })
   })
@@ -129,13 +143,19 @@ test('project views use backend offset, complete-view charts and authorized atta
   await page.route(api + '/projects/p/datasets/d/download', route => {
     expect(route.request().method()).toBe('GET')
     return route.fulfill(allowed ? { body: 'score\n25.5\n', contentType: 'text/csv', headers: {
-      'Content-Disposition': "attachment; filename*=UTF-8''approved%20analysis.csv", 'X-TRE-Object-SHA256': 'a'.repeat(64),
+      'Content-Disposition': "attachment; filename*=UTF-8''approved%20analysis.csv",
+      'X-TRE-Object-SHA256': 'a'.repeat(64),
+      'X-Audit-Receipt': 'aud-dl-1',
     } } : { status: 403, json: {} })
   })
+  await page.route(api + '/audit-receipts/aud-dl-1', route => route.fulfill({
+    json: { reference: 'aud-dl-1', status: 'Confirmed', at },
+  }))
   await page.goto(origin + '/projects/p/datasets/d/analysis')
   await expect(page.getByRole('table', { name: 'Analysis results' })).toContainText('25.5')
   await page.getByRole('button', { name: 'Next' }).click()
-  await expect.poll(() => requestedOffset).toBe(25)
+  await expect.poll(() => requestedPage).toBe(2)
+  expect(viewsCreated).toBe(1)
   await expect(page.getByRole('table', { name: 'Analysis results' })).toContainText('28')
   await page.getByRole('link', { name: 'Create chart', exact: true }).click()
   await page.getByRole('button', { name: /^Bar chart/ }).click()
@@ -154,17 +174,22 @@ test('project views use backend offset, complete-view charts and authorized atta
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download analysis file' }).click()
   expect((await download).suggestedFilename()).toBe('approved analysis.csv')
-  await expect(page.getByRole('status')).toContainText('Audit confirmation was not returned')
-  await capture(page, info.outputPath('attachment-without-receipt.png'))
+  await expect(page.getByRole('status')).toContainText('The server confirmed an audit receipt')
+  await page.getByRole('button', { name: 'Verify receipt' }).click()
+  await expect(page.getByText('Receipt confirmed by the server.')).toBeVisible()
+  await capture(page, info.outputPath('attachment-with-receipt.png'))
 })
 
-test('custodian sends backend review decision and separately grants download', async ({ page }) => {
-  const pending = { ...access, status: 'Submitted', download_allowed: false }
+test('custodian sees requester identity, sends review decision and separately grants download', async ({ page }) => {
+  const pending = { ...access, status: 'Submitted', download_allowed: false, decision_audit_reference: null }
   let confirmed = false
   await page.route(api + '/auth/me', route => route.fulfill({ json: { ...user, role: 'custodian' } }))
   await page.route(api + '/datasets', route => route.fulfill({ json: [dataset] }))
   await page.route(api + '/projects/p', route => route.fulfill({ json: project }))
   await page.route(api + '/access-requests', route => route.fulfill({ json: [confirmed ? access : pending] }))
+  await page.route(api + '/custodian/access-requests/a/history?*', route => route.fulfill({
+    json: { items: [], total: 0, page: 1, pageSize: 10 },
+  }))
   await page.route(api + '/access-requests/a/review', route => {
     expect(route.request().method()).toBe('POST')
     expect(route.request().postDataJSON()).toEqual({ decision: 'approve', download_allowed: true })
@@ -172,6 +197,7 @@ test('custodian sends backend review decision and separately grants download', a
     return route.fulfill({ json: { access_request: access, transfer_receipt: null } })
   })
   await page.goto(origin + '/custodian/requests/a')
+  await expect(page.getByText('Researcher QA')).toBeVisible()
   await expect(page.getByText('Submitted', { exact: true })).toBeVisible()
   await page.getByLabel('Allow governed download').check()
   await page.getByRole('button', { name: 'Save dataset decision' }).click()

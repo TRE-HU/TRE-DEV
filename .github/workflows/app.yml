@@ -1,4 +1,4 @@
-name: App (TRE Backend to AWS DEV)
+name: App (Full-Stack TRE to AWS DEV)
 
 on:
   pull_request:
@@ -12,11 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: app-dev
+  group: app-dev-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  backend-test:
+    name: Backend Test & Coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +34,103 @@ jobs:
           rm -f /tmp/tre_ci_alembic.db
           pytest --cov=app --cov-branch --cov-report=term-missing
 
+  frontend-test:
+    name: Frontend Type-Check, Lint, Unit & Production Bundle Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Type-check, lint, unit tests, production build & demo-isolation gate
+        working-directory: frontend
+        env:
+          VITE_TRE_ENVIRONMENT: production
+          VITE_TRE_API_BASE: /api/v1
+          VITE_TRE_API_CONTRACT: fastapi
+          VITE_TRE_LOGIN_URL: /api/v1/auth/login
+          VITE_TRE_CREDENTIALS: same-origin
+          VITE_TRE_CSRF_COOKIE: tre_csrf
+        run: |
+          npm run type-check
+          npm run lint
+          npm test
+          npm run build
+          npm run test:production
+
+  integration-smoke:
+    name: Full-Stack Integration & Playwright Adapter Smoke
+    needs: [backend-test, frontend-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend & frontend dependencies
+        run: |
+          pip install -r backend/requirements.txt
+          cd frontend && npm ci && npx playwright install --with-deps chromium
+      - name: Run Playwright FastAPI adapter tests
+        working-directory: frontend
+        run: npx playwright test tests/e2e/fastapi-adapter.spec.ts
+      - name: Build production SPA bundle for same-origin smoke
+        working-directory: frontend
+        env:
+          VITE_TRE_ENVIRONMENT: production
+          VITE_TRE_API_BASE: /api/v1
+          VITE_TRE_API_CONTRACT: fastapi
+          VITE_TRE_LOGIN_URL: /api/v1/auth/login
+          VITE_TRE_CREDENTIALS: same-origin
+          VITE_TRE_CSRF_COOKIE: tre_csrf
+        run: npm run build && npm run test:production
+      - name: Start same-origin FastAPI + SPA and run end-to-end backend smoke
+        run: |
+          set -euo pipefail
+          export TRE_ENVIRONMENT=dev
+          export TRE_AUTH_MODE=dev_stub
+          export TRE_DATABASE_URL="sqlite:////tmp/tre_ci_smoke.db"
+          export TRE_STORAGE_BACKEND=local
+          export TRE_LOCAL_STORAGE_DIR=/tmp/tre_ci_vault
+          export TRE_FRONTEND_DIST_DIR="${{ github.workspace }}/frontend/dist"
+          export TRE_GIT_SHA="${{ github.sha }}"
+          rm -rf /tmp/tre_ci_smoke.db /tmp/tre_ci_vault
+
+          (cd backend && alembic upgrade head && uvicorn app.main:app --host 127.0.0.1 --port 8080) &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          # Verify SPA root serves HTML, unknown /api/* returns JSON 404 (never HTML 200), and auth/me returns 401
+          curl -fsS http://127.0.0.1:8080/ | grep -qi "Global Health TRE"
+          API_404_STATUS=$(curl -sS -o /tmp/api_404.json -w "%{http_code}" http://127.0.0.1:8080/api/v1/does-not-exist)
+          test "$API_404_STATUS" -eq 404
+          grep -q '"not_found"' /tmp/api_404.json
+          AUTH_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/api/v1/auth/me)
+          test "$AUTH_STATUS" -eq 401
+
+          (cd frontend && TRE_LOCAL_BACKEND_URL=http://127.0.0.1:8080 node tests/integration/local-backend.mjs)
+
   deploy:
+    name: Build Full-Stack Image & Deploy to AWS DEV
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [backend-test, frontend-test, integration-smoke]
     runs-on: ubuntu-latest
     environment:
       name: dev
@@ -51,7 +146,7 @@ jobs:
           audience: sts.amazonaws.com
       - uses: aws-actions/amazon-ecr-login@v2
         id: login
-      - name: Build and push TRE backend image
+      - name: Build and push unified full-stack TRE image
         env:
           SHA: ${{ github.sha }}
         run: |
@@ -61,7 +156,18 @@ jobs:
             echo "Set GitHub Environment variable ECR_REPOSITORY to the Terraform output ecr_repository_url"
             exit 1
           fi
-          docker build -f backend/Dockerfile --build-arg GIT_SHA="$SHA" -t "$IMAGE:$SHA" -t "$IMAGE:dev" backend
+          docker build \
+            -f Dockerfile \
+            --build-arg GIT_SHA="$SHA" \
+            --build-arg VITE_TRE_ENVIRONMENT=development \
+            --build-arg VITE_TRE_API_BASE=/api/v1 \
+            --build-arg VITE_TRE_API_CONTRACT=fastapi \
+            --build-arg VITE_TRE_LOGIN_URL=/api/v1/auth/login \
+            --build-arg VITE_TRE_CREDENTIALS=same-origin \
+            --build-arg VITE_TRE_CSRF_COOKIE=tre_csrf \
+            -t "$IMAGE:$SHA" \
+            -t "$IMAGE:dev" \
+            .
           docker push "$IMAGE:$SHA"
           docker push "$IMAGE:dev"
       - name: Deploy TRE stack to EC2 over SSM
@@ -82,29 +188,26 @@ jobs:
           sha = os.environ["SHA"]
           region = os.environ["REGION"]
           registry = image.split("/", 1)[0]
-          script = textwrap.dedent(f"""\
-          set -euxo pipefail
-          mkdir -p /opt/tre && chmod 700 /opt/tre
+          script = textwrap.dedent(r"""\
+          set -euo pipefail
+          mkdir -p /opt/tre /opt/tre/vault
+          chmod 700 /opt/tre
+          chmod 750 /opt/tre/vault
+          chown 10001:10001 /opt/tre/vault
 
           # Idempotently bootstrap runtime secrets on existing EC2 instances without overwriting existing ones
           if [ ! -f /opt/tre/.env ]; then
             PG_PASS=$(openssl rand -hex 16)
-            MINIO_PASS=$(openssl rand -hex 16)
             JWT_SECRET=$(openssl rand -hex 32)
-            printf '%s\\n' \\
-              "TRE_ENVIRONMENT=dev" \\
-              "TRE_DATABASE_URL=postgresql+psycopg://tre:${{PG_PASS}}@tre-postgres:5432/tre" \\
-              "TRE_STORAGE_BACKEND=s3" \\
-              "TRE_S3_ENDPOINT_URL=http://tre-minio:9000" \\
-              "TRE_S3_BUCKET=ghtre-vault" \\
-              "TRE_S3_ACCESS_KEY=treminio" \\
-              "TRE_S3_SECRET_KEY=${{MINIO_PASS}}" \\
-              "TRE_S3_FORCE_PATH_STYLE=true" \\
-              "TRE_AUTH_MODE=dev_stub" \\
-              "TRE_JWT_SECRET=${{JWT_SECRET}}" \\
-              "TRE_CORS_ORIGINS=*" \\
-              "POSTGRES_PASSWORD=${{PG_PASS}}" \\
-              "MINIO_ROOT_PASSWORD=${{MINIO_PASS}}" > /opt/tre/.env
+            printf '%s\n' \
+              "TRE_ENVIRONMENT=dev" \
+              "TRE_DATABASE_URL=postgresql+psycopg://tre:${PG_PASS}@tre-postgres:5432/tre" \
+              "TRE_STORAGE_BACKEND=local" \
+              "TRE_LOCAL_STORAGE_DIR=/var/lib/tre_vault" \
+              "TRE_AUTH_MODE=dev_stub" \
+              "TRE_JWT_SECRET=${JWT_SECRET}" \
+              "TRE_CORS_ORIGINS=*" \
+              "POSTGRES_PASSWORD=${PG_PASS}" > /opt/tre/.env
             chmod 600 /opt/tre/.env
           fi
 
@@ -112,23 +215,13 @@ jobs:
           docker network inspect tre-net >/dev/null 2>&1 || docker network create tre-net
 
           # Ensure PostgreSQL is running on tre-net
-          if ! docker ps -a --format '{{{{.Names}}}}' | grep -qx tre-postgres; then
-            docker run -d --name tre-postgres --network tre-net --restart unless-stopped \\
-              -e POSTGRES_DB=tre -e POSTGRES_USER=tre -e POSTGRES_PASSWORD="${{POSTGRES_PASSWORD}}" \\
+          if ! docker ps -a --format '{{.Names}}' | grep -qx tre-postgres; then
+            docker run -d --name tre-postgres --network tre-net --restart unless-stopped \
+              -e POSTGRES_DB=tre -e POSTGRES_USER=tre -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
               -v tre_pgdata:/var/lib/postgresql/data postgres:16-alpine
           else
             docker start tre-postgres || true
             docker network connect tre-net tre-postgres 2>/dev/null || true
-          fi
-
-          # Ensure MinIO is running on tre-net
-          if ! docker ps -a --format '{{{{.Names}}}}' | grep -qx tre-minio; then
-            docker run -d --name tre-minio --network tre-net --restart unless-stopped \\
-              -e MINIO_ROOT_USER=treminio -e MINIO_ROOT_PASSWORD="${{MINIO_ROOT_PASSWORD}}" \\
-              -v tre_miniodata:/data minio/minio:latest server /data --console-address :9001
-          else
-            docker start tre-minio || true
-            docker network connect tre-net tre-minio 2>/dev/null || true
           fi
 
           # Wait until PostgreSQL accepts connections before starting FastAPI + Alembic migrations
@@ -137,11 +230,27 @@ jobs:
             sleep 2
           done
 
-          aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin {registry}
+          aws ecr get-login-password --region __REGION__ | docker login --username AWS --password-stdin __REGISTRY__
           docker rm -f tre-bootstrap tre-app || true
-          docker pull {image}:{sha}
-          docker run -d --name tre-app --network tre-net --restart unless-stopped --env-file /opt/tre/.env -p 80:8080 {image}:{sha}
+          docker pull __IMAGE__:__SHA__
+          docker run -d \
+            --name tre-app \
+            --network tre-net \
+            --restart unless-stopped \
+            --env-file /opt/tre/.env \
+            -e TRE_STORAGE_BACKEND=local \
+            -e TRE_LOCAL_STORAGE_DIR=/var/lib/tre_vault \
+            -v /opt/tre/vault:/var/lib/tre_vault \
+            -p 80:8080 \
+            __IMAGE__:__SHA__
+          docker image prune -f >/dev/null 2>&1 || true
           """)
+          script = (
+              script.replace("__REGION__", region)
+              .replace("__REGISTRY__", registry)
+              .replace("__IMAGE__", image)
+              .replace("__SHA__", sha)
+          )
           print(json.dumps({"commands": [script]}))
           PY
           )
@@ -182,13 +291,29 @@ jobs:
             --query "Reservations[0].Instances[0].PublicIpAddress" \
             --output text)
           echo "Checking http://${IP}/health for SHA ${SHA}"
+          HEALTH_OK=0
           for _ in $(seq 1 15); do
             if curl -fsS "http://${IP}/health" | grep -q "$SHA"; then
-              echo "Live TRE API /health contains commit ${SHA}"
-              exit 0
+              HEALTH_OK=1
+              break
             fi
             sleep 4
           done
-          echo "Live /health did not show commit ${SHA}"
-          curl -sS "http://${IP}/health" || true
-          exit 1
+          if [ "$HEALTH_OK" -ne 1 ]; then
+            echo "Live /health did not show commit ${SHA}"
+            curl -sS "http://${IP}/health" || true
+            exit 1
+          fi
+          echo "Verifying live same-origin SPA and API isolation on http://${IP}"
+          curl -fsS "http://${IP}/" | grep -qi "Global Health TRE"
+          AUTH_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "http://${IP}/api/v1/auth/me")
+          if [ "$AUTH_STATUS" -ne 401 ]; then
+            echo "Expected /api/v1/auth/me to return 401, got ${AUTH_STATUS}"
+            exit 1
+          fi
+          API_404_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "http://${IP}/api/v1/does-not-exist")
+          if [ "$API_404_STATUS" -ne 404 ]; then
+            echo "Expected unknown /api/v1/* route to return 404, got ${API_404_STATUS}"
+            exit 1
+          fi
+          echo "Live full-stack TRE deployment verified at http://${IP} (commit ${SHA})"

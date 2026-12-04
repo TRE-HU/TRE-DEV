@@ -89,3 +89,9 @@ class ProcessDatasetRequest(BaseModel):
 class DatasetGovernanceUpdate(BaseModel):
     cohort_builder_enabled: bool | None = None
     min_cohort_size: int | None = None
+
+
+class ProjectDictionaryOut(BaseModel):
+    project_id: str
+    dataset_id: str
+    fields: list[FieldDefinitionOut]

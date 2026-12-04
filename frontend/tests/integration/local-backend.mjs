@@ -75,8 +75,10 @@ try {
   const attachment = researcher.waitForEvent('download')
   await researcher.getByRole('button', { name: 'Download analysis file' }).click()
   assert.match((await attachment).suggestedFilename(), /\.csv$/)
-  await expect(researcher.getByRole('status')).toContainText('Audit confirmation was not returned')
-  console.log('Local FastAPI browser smoke passed: identity, intake, prepare/process, discovery, project, request, review, analysis, chart and attachment.')
+  await expect(researcher.getByRole('status')).toContainText('The server confirmed an audit receipt')
+  await researcher.getByRole('button', { name: 'Verify receipt' }).click()
+  await expect(researcher.getByText('Receipt confirmed by the server.')).toBeVisible()
+  console.log('Local FastAPI browser smoke passed: identity, intake, prepare/process, discovery, project, request, review, analysis, chart, attachment and verified receipt.')
 } finally {
   await browser.close()
 }
