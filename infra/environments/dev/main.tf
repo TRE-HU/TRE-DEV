@@ -3,6 +3,16 @@ resource "random_password" "minio" {
   special = false
 }
 
+resource "random_password" "postgres" {
+  length  = 24
+  special = false
+}
+
+resource "random_password" "jwt_secret" {
+  length  = 48
+  special = false
+}
+
 module "network" {
   source             = "../../modules/network"
   project            = var.project
@@ -26,6 +36,8 @@ module "compute" {
   instance_type      = var.instance_type
   ecr_repository_url = module.registry.repository_url
   minio_password     = random_password.minio.result
+  postgres_password  = random_password.postgres.result
+  jwt_secret         = random_password.jwt_secret.result
 }
 
 module "database" {

@@ -1,0 +1,55 @@
+# Local / AWS EC2 Docker Compose stack matching infra/modules/compute/userdata.sh.tftpl
+services:
+  tre-app:
+    build:
+      context: .
+      args:
+        GIT_SHA: local-compose
+    ports:
+      - "8080:8080"
+    environment:
+      TRE_ENVIRONMENT: dev
+      TRE_DATABASE_URL: postgresql+psycopg://tre:tre_dev_change_me@postgres:5432/tre
+      TRE_STORAGE_BACKEND: s3
+      TRE_S3_ENDPOINT_URL: http://minio:9000
+      TRE_S3_BUCKET: ghtre-vault
+      TRE_S3_ACCESS_KEY: treminio
+      TRE_S3_SECRET_KEY: treminio_change_me
+      TRE_S3_FORCE_PATH_STYLE: "true"
+      TRE_AUTH_MODE: dev_stub
+      TRE_JWT_SECRET: local-compose-only-change-in-staging-32bytes!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tre
+      POSTGRES_PASSWORD: tre_dev_change_me
+      POSTGRES_DB: tre
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tre -d tre"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: treminio
+      MINIO_ROOT_PASSWORD: treminio_change_me
+    volumes:
+      - miniodata:/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  miniodata:

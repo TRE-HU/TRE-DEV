@@ -3,52 +3,57 @@ set -euxo pipefail
 dnf install -y docker
 systemctl enable --now docker
 usermod -aG docker ec2-user
-mkdir -p /opt/tre
-cat > /opt/tre/compose.yaml <<'YAML'
-services:
-  app:
-    image: nginx:1.27-alpine
-    container_name: tre-app
-    ports:
-      - "80:80"
-    restart: unless-stopped
-  postgres:
-    image: postgres:16-alpine
-    container_name: tre-postgres
-    environment:
-      POSTGRES_DB: tre
-      POSTGRES_USER: tre
-      POSTGRES_HOST_AUTH_METHOD: trust
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    expose:
-      - "5432"
-    restart: unless-stopped
-  minio:
-    image: minio/minio:latest
-    container_name: tre-minio
-    command: server /data --console-address :9001
-    environment:
-      MINIO_ROOT_USER: treminio
-      MINIO_ROOT_PASSWORD: ${minio_password}
-    volumes:
-      - miniodata:/data
-    expose:
-      - "9000"
-    restart: unless-stopped
-volumes:
-  pgdata:
-  miniodata:
-YAML
-# Placeholder page until the main-branch pipeline deploys the SHA-tagged image.
+
+mkdir -p /opt/tre/pgdata /opt/tre/miniodata
+chmod 700 /opt/tre
+
+# Write runtime environment file (mode 0600, never stored in git)
+cat > /opt/tre/.env <<EOF
+TRE_ENVIRONMENT=${environment}
+TRE_DATABASE_URL=postgresql+psycopg://tre:${postgres_password}@tre-postgres:5432/tre
+TRE_STORAGE_BACKEND=s3
+TRE_S3_ENDPOINT_URL=http://tre-minio:9000
+TRE_S3_BUCKET=ghtre-vault
+TRE_S3_ACCESS_KEY=treminio
+TRE_S3_SECRET_KEY=${minio_password}
+TRE_S3_FORCE_PATH_STYLE=true
+TRE_AUTH_MODE=dev_stub
+TRE_JWT_SECRET=${jwt_secret}
+TRE_CORS_ORIGINS=*
+POSTGRES_PASSWORD=${postgres_password}
+MINIO_ROOT_PASSWORD=${minio_password}
+EOF
+chmod 600 /opt/tre/.env
+
+# Internal bridge network so Postgres & MinIO are never exposed to the public internet
+docker network inspect tre-net >/dev/null 2>&1 || docker network create tre-net
+
+docker run -d \
+  --name tre-postgres \
+  --network tre-net \
+  --restart unless-stopped \
+  -e POSTGRES_DB=tre \
+  -e POSTGRES_USER=tre \
+  -e POSTGRES_PASSWORD="${postgres_password}" \
+  -v tre_pgdata:/var/lib/postgresql/data \
+  postgres:16-alpine
+
+docker run -d \
+  --name tre-minio \
+  --network tre-net \
+  --restart unless-stopped \
+  -e MINIO_ROOT_USER=treminio \
+  -e MINIO_ROOT_PASSWORD="${minio_password}" \
+  -v tre_miniodata:/data \
+  minio/minio:latest server /data --console-address :9001
+
+# Placeholder page until the main-branch pipeline deploys the SHA-tagged FastAPI image.
 mkdir -p /opt/tre/www
 cat > /opt/tre/www/index.html <<EOF
 <!DOCTYPE html><html><body>
-<h1>Hello World</h1>
-<p>Global Health TRE — ${environment}</p>
+<h1>Global Health TRE — ${environment}</h1>
 <p>Waiting for the app pipeline to deploy a commit SHA from ECR ${ecr_repository_url}.</p>
 </body></html>
 EOF
 docker run -d --name tre-bootstrap --restart unless-stopped -p 80:80 -v /opt/tre/www:/usr/share/nginx/html:ro nginx:1.27-alpine
-docker compose -f /opt/tre/compose.yaml up -d postgres minio || true
 echo "${project}-${environment} ready" >/opt/tre/READY
