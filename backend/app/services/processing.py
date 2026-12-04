@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import DomainValidationError, NotFoundError, StateConflictError
+from app.core.exceptions import DomainValidationError, ForbiddenError, NotFoundError, StateConflictError
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import (
     Dataset,
@@ -201,6 +201,8 @@ class ProcessingService:
         ds = db.get(Dataset, dataset_id)
         if ds is None:
             raise NotFoundError(f"Dataset '{dataset_id}' not found")
+        if principal.role == UserRole.COORDINATOR and ds.uploaded_by != principal.user_id:
+            raise ForbiddenError("Coordinators may only process datasets they uploaded")
         if ds.status not in {DatasetStatus.CHECKED.value, DatasetStatus.ANALYSIS_READY.value}:
             raise StateConflictError(
                 f"Dataset must be in 'Checked' state to process (current state: '{ds.status}')"
@@ -305,6 +307,8 @@ class ProcessingService:
         ds = db.get(Dataset, dataset_id)
         if ds is None:
             raise NotFoundError(f"Dataset '{dataset_id}' not found")
+        if principal.role == UserRole.COORDINATOR and ds.uploaded_by != principal.user_id:
+            raise ForbiddenError("Coordinators may only prepare datasets they uploaded")
         if ds.status not in {DatasetStatus.CHECKED.value, DatasetStatus.ANALYSIS_READY.value}:
             raise StateConflictError(
                 f"Dataset must be Checked or AnalysisReady to prepare (current: '{ds.status}')"

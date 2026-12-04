@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_current_user, get_notification_service, get_storage
@@ -18,6 +18,7 @@ from app.schemas.analysis import (
     ChartSpecOut,
     ExplorePreviewOut,
     ExploreViewCreate,
+    ViewRowsPageOut,
 )
 from app.services.analysis import AnalysisService
 from app.services.notifications import AsyncNotificationService
@@ -91,6 +92,34 @@ def list_explore_views(
         )
         for v in views
     ]
+
+
+@router.get(
+    "/views/{view_id}/rows",
+    response_model=ViewRowsPageOut,
+    summary="Paginate rows from an existing authoritative AnalysisView without recreating it",
+)
+def get_view_rows(
+    project_id: str,
+    view_id: str,
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=25, ge=1, le=500),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
+) -> ViewRowsPageOut:
+    svc = AnalysisService(storage=storage, settings=settings)
+    return ViewRowsPageOut(
+        **svc.get_view_rows(
+            db,
+            principal,
+            project_id=project_id,
+            view_id=view_id,
+            page=page,
+            page_size=pageSize,
+        )
+    )
 
 
 @router.post(

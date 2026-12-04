@@ -1,0 +1,31 @@
+.git
+.github
+.DS_Store
+**/.DS_Store
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.coverage
+**/htmlcov
+
+# Local virtualenvs, DBs, vaults, and secret env overrides
+.venv
+backend/.venv
+backend/*.db
+backend/.tre_vault
+backend/.env
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+frontend/.env.local
+frontend/.env.*.local
+
+# Infra, docs, course artifacts & legacy placeholder
+infra
+docs
+deploy
+hello-world
+assignment*
+*.pdf
+*.docx

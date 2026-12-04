@@ -7,6 +7,7 @@ import io
 import json
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import desc, select
@@ -52,6 +53,21 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
+def _to_comparable_date(val: Any) -> date | None:
+    text = str(val or "").strip()
+    if not text:
+        return None
+    if len(text) >= 10 and text[4:5] == "-" and text[7:8] == "-":
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            pass
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
 def match_clause(row: dict[str, str], clause: FilterClause) -> bool:
     raw = (row.get(clause.field) or "").strip()
     op = clause.op.lower()
@@ -72,18 +88,27 @@ def match_clause(row: dict[str, str], clause: FilterClause) -> bool:
         targets = {str(x).strip().lower() for x in items}
         return raw.lower() in targets
 
-    # Numeric comparisons (gt, gte, lt, lte)
-    left = _to_float(raw)
-    right = _to_float(clause.value)
-    if left is None or right is None:
-        return False
+    # Ordered comparisons (gt, gte, lt, lte): numeric first, then ISO date fallback
+    left_num = _to_float(raw)
+    right_num = _to_float(clause.value)
+    if left_num is not None and right_num is not None:
+        left_cmp: Any = left_num
+        right_cmp: Any = right_num
+    else:
+        left_dt = _to_comparable_date(raw)
+        right_dt = _to_comparable_date(clause.value)
+        if left_dt is None or right_dt is None:
+            return False
+        left_cmp = left_dt
+        right_cmp = right_dt
+
     if op == "gt":
-        return left > right
+        return left_cmp > right_cmp
     if op == "gte":
-        return left >= right
+        return left_cmp >= right_cmp
     if op == "lt":
-        return left < right
-    return left <= right
+        return left_cmp < right_cmp
+    return left_cmp <= right_cmp
 
 
 def apply_row_filters(
@@ -386,6 +411,53 @@ class AnalysisService:
             .order_by(desc(AnalysisView.created_at))
         )
         return list(db.scalars(stmt).all())
+
+    def get_view_rows(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        *,
+        project_id: str,
+        view_id: str,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        """Serve paginated rows from a saved authoritative AnalysisView without creating duplicate views."""
+        if page < 1:
+            raise DomainValidationError("page must be >= 1")
+        if page_size < 1 or page_size > self.settings.max_explore_rows:
+            raise DomainValidationError(f"pageSize must be between 1 and {self.settings.max_explore_rows}")
+
+        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        view = db.get(AnalysisView, view_id)
+        if view is None or view.project_id != project_id:
+            raise NotFoundError(f"AnalysisView '{view_id}' not found in project '{project_id}'")
+
+        ds = self._authorize_and_load_analysis_dataset(db, principal, project_id, view.dataset_id)
+        _, all_rows = self._read_analysis_rows(ds)
+        cols = json.loads(view.selected_columns_json)
+        clauses = self._parse_filters(json.loads(view.row_filters_json))
+        filtered_rows = apply_row_filters(all_rows, clauses, logic=view.filter_logic)
+        matched_count = len(filtered_rows)
+        suppressed = 0 < matched_count < ds.min_cohort_size
+        if suppressed:
+            return {
+                "items": [],
+                "total": 0,
+                "page": page,
+                "pageSize": page_size,
+                "suppressed": True,
+            }
+        offset = (page - 1) * page_size
+        sliced = filtered_rows[offset : offset + page_size]
+        page_rows = [{c: r.get(c, "") for c in cols} for r in sliced]
+        return {
+            "items": page_rows,
+            "total": matched_count,
+            "page": page,
+            "pageSize": page_size,
+            "suppressed": False,
+        }
 
     def create_chart(
         self,

@@ -52,6 +52,14 @@ class ExplorePreviewOut(BaseModel):
     rows: list[dict[str, str]]
 
 
+class ViewRowsPageOut(BaseModel):
+    items: list[dict[str, str]]
+    total: int
+    page: int
+    pageSize: int
+    suppressed: bool = False
+
+
 class ChartCreate(BaseModel):
     chart_type: str  # bar | line | scatter | pie
     x_field: str

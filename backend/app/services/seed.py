@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.entities import User, UserRole
+from app.models.entities import AccountInvitation, User, UserRole
 
 DEMO_USERS = [
     {
@@ -13,6 +16,11 @@ DEMO_USERS = [
         "email": "amina.kamau@hospital.ke",
         "role": UserRole.COORDINATOR.value,
         "site": "Kisumu",
+        "organization": "Kisumu County Referral Hospital",
+        "department": "Clinical Research & Data Management",
+        "position": "Site Data Coordinator",
+        "email_verified": True,
+        "institution_verified": True,
     },
     {
         "user_id": "user-kang",
@@ -20,6 +28,11 @@ DEMO_USERS = [
         "email": "ezer.kang@howard.edu",
         "role": UserRole.RESEARCHER.value,
         "site": "Howard University",
+        "organization": "Howard University",
+        "department": "Department of Psychology & Global Health",
+        "position": "Principal Investigator",
+        "email_verified": True,
+        "institution_verified": True,
     },
     {
         "user_id": "user-researcher-b",
@@ -27,6 +40,11 @@ DEMO_USERS = [
         "email": "linnea.osei@research.example",
         "role": UserRole.RESEARCHER.value,
         "site": "Accra",
+        "organization": "West Africa Clinical Research Centre",
+        "department": "Epidemiology",
+        "position": "Senior Biostatistician",
+        "email_verified": True,
+        "institution_verified": True,
     },
     {
         "user_id": "user-okoro",
@@ -34,6 +52,11 @@ DEMO_USERS = [
         "email": "daniel.okoro@nih.example",
         "role": UserRole.CUSTODIAN.value,
         "site": "Data Governance Office",
+        "organization": "Global Health Data Governance Office",
+        "department": "Data Access & Compliance",
+        "position": "Data Custodian",
+        "email_verified": True,
+        "institution_verified": True,
     },
     {
         "user_id": "user-admin",
@@ -41,7 +64,17 @@ DEMO_USERS = [
         "email": "admin@globalhealthtre.org",
         "role": UserRole.ADMIN.value,
         "site": "Global Health TRE",
+        "organization": "Global Health TRE Operations",
+        "department": "Platform Security",
+        "position": "Platform Administrator",
+        "email_verified": True,
+        "institution_verified": True,
     },
+]
+
+DEV_INVITATIONS = [
+    ("TRE-DEV-CUSTODIAN", "Custodian", "Global Health Data Governance Office"),
+    ("TRE-DEV-COORDINATOR", "Coordinator", "Kisumu County Referral Hospital"),
 ]
 
 
@@ -52,6 +85,26 @@ def seed_demo_users(db: Session) -> list[User]:
         if existing is None:
             existing = User(**data)
             db.add(existing)
+        else:
+            if not existing.organization:
+                existing.organization = data["organization"]
+            if not existing.department:
+                existing.department = data["department"]
+            if not existing.position:
+                existing.position = data["position"]
         users.append(existing)
+
+    for raw_code, allowed_role, org in DEV_INVITATIONS:
+        code_hash = hashlib.sha256(raw_code.strip().upper().encode("utf-8")).hexdigest()
+        inv = db.scalar(select(AccountInvitation).where(AccountInvitation.code_hash == code_hash))
+        if inv is None:
+            db.add(
+                AccountInvitation(
+                    code_hash=code_hash,
+                    allowed_role=allowed_role,
+                    organization=org,
+                    is_used=False,
+                )
+            )
     db.commit()
     return users

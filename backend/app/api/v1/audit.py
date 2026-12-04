@@ -1,4 +1,4 @@
-"""Audit Ledger API — Custodian/Admin filterable, sortable append-only Audit ledger + CSV export."""
+"""Audit Ledger, Scoped Activity Histories & Receipt Verification API."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import UserRole
-from app.schemas.audit import AuditRecordOut
+from app.schemas.audit import ActivityPageOut, AuditRecordOut, ReceiptOut
 from app.services.audit import AuditService
 
-router = APIRouter(prefix="/api/v1/audit", tags=["Audit & Governance Ledger"])
+router = APIRouter(prefix="/api/v1", tags=["Audit & Governance Ledger"])
 
 
-@router.get("", response_model=list[AuditRecordOut], summary="Filterable, sortable Audit log (Custodian/Admin only)")
+@router.get("/audit", response_model=list[AuditRecordOut], summary="Filterable, sortable Audit log (Custodian/Admin only)")
 def list_audit_records(
     action: str | None = Query(default=None),
     actor_id: str | None = Query(default=None),
@@ -61,7 +61,7 @@ def list_audit_records(
     ]
 
 
-@router.get("/export.csv", summary="Download Audit log as CSV")
+@router.get("/audit/export.csv", summary="Download Audit log as CSV")
 def export_audit_csv(
     action: str | None = Query(default=None),
     actor_id: str | None = Query(default=None),
@@ -90,3 +90,158 @@ def export_audit_csv(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get(
+    "/coordinator/datasets/{dataset_id}/activity",
+    response_model=ActivityPageOut,
+    response_model_exclude_none=True,
+    summary="Scoped activity history for a coordinator's dataset",
+)
+def dataset_activity(
+    dataset_id: str,
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=10, ge=1, le=100),
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityPageOut:
+    return ActivityPageOut(
+        **AuditService.list_scoped_activity(
+            db,
+            principal,
+            scope_kind="dataset",
+            scope_id=dataset_id,
+            page=page,
+            page_size=pageSize,
+            search=q,
+            action=action,
+        )
+    )
+
+
+@router.get(
+    "/projects/{project_id}/activity",
+    response_model=ActivityPageOut,
+    response_model_exclude_none=True,
+    summary="Scoped activity history for a project workspace",
+)
+def project_activity(
+    project_id: str,
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=10, ge=1, le=100),
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityPageOut:
+    return ActivityPageOut(
+        **AuditService.list_scoped_activity(
+            db,
+            principal,
+            scope_kind="project",
+            scope_id=project_id,
+            page=page,
+            page_size=pageSize,
+            search=q,
+            action=action,
+        )
+    )
+
+
+@router.get(
+    "/custodian/access-requests/{request_id}/history",
+    response_model=ActivityPageOut,
+    response_model_exclude_none=True,
+    summary="Scoped governance history for a Data Access Request",
+)
+def access_request_history(
+    request_id: str,
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=10, ge=1, le=100),
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityPageOut:
+    return ActivityPageOut(
+        **AuditService.list_scoped_activity(
+            db,
+            principal,
+            scope_kind="request",
+            scope_id=request_id,
+            page=page,
+            page_size=pageSize,
+            search=q,
+            action=action,
+        )
+    )
+
+
+@router.get(
+    "/me/activity",
+    response_model=ActivityPageOut,
+    response_model_exclude_none=True,
+    summary="Current user's personal activity history",
+)
+def my_activity(
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=10, ge=1, le=100),
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityPageOut:
+    return ActivityPageOut(
+        **AuditService.list_scoped_activity(
+            db,
+            principal,
+            scope_kind="personal",
+            page=page,
+            page_size=pageSize,
+            search=q,
+            action=action,
+        )
+    )
+
+
+@router.get(
+    "/me/download-history",
+    response_model=ActivityPageOut,
+    response_model_exclude_none=True,
+    summary="Current user's governed download & export history",
+)
+def my_download_history(
+    page: int = Query(default=1, ge=1),
+    pageSize: int = Query(default=10, ge=1, le=100),
+    q: str = Query(default=""),
+    action: str = Query(default=""),
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityPageOut:
+    return ActivityPageOut(
+        **AuditService.list_scoped_activity(
+            db,
+            principal,
+            scope_kind="downloads",
+            page=page,
+            page_size=pageSize,
+            search=q,
+            action=action,
+        )
+    )
+
+
+@router.get(
+    "/audit-receipts/{reference}",
+    response_model=ReceiptOut,
+    response_model_exclude_none=True,
+    summary="Verify a scoped audit receipt reference against the append-only ledger",
+)
+def verify_audit_receipt(
+    reference: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReceiptOut:
+    return ReceiptOut(**AuditService.verify_receipt(db, principal, reference))

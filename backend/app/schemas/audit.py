@@ -1,9 +1,10 @@
-"""Audit Ledger & Platform Metrics API schemas."""
+"""Audit Ledger, Scoped Activity, Receipt Verification & Platform Metrics API schemas."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
+
 from pydantic import BaseModel
 
 
@@ -18,6 +19,33 @@ class AuditRecordOut(BaseModel):
     outcome: str
     details: dict[str, Any]
     at: datetime
+
+
+class ActivityEventOut(BaseModel):
+    id: str
+    at: datetime
+    action: str
+    resource: str
+    actor: str | None = None
+    role: Literal["Researcher", "Coordinator", "Custodian"] | None = None
+    outcome: str | None = None
+    previousState: str | None = None
+    newState: str | None = None
+    auditReference: str | None = None
+    simulated: Literal[False] = False
+
+
+class ActivityPageOut(BaseModel):
+    items: list[ActivityEventOut]
+    total: int
+    page: int
+    pageSize: int
+
+
+class ReceiptOut(BaseModel):
+    reference: str
+    status: Literal["Confirmed", "Unverified"]
+    at: datetime | None = None
 
 
 class PlatformMetricsOut(BaseModel):

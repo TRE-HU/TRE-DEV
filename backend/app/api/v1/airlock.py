@@ -43,6 +43,7 @@ def download_gated_analysis(
         headers={
             "Content-Disposition": f'attachment; filename="{payload.file_name}"',
             "X-TRE-Object-SHA256": payload.sha256,
+            "X-Audit-Receipt": payload.audit_receipt,
             "Cache-Control": "no-store",
         },
     )
@@ -140,6 +141,7 @@ def download_outbound_export(
         headers={
             "Content-Disposition": f'attachment; filename="{payload.file_name}"',
             "X-TRE-Object-SHA256": payload.sha256,
+            "X-Audit-Receipt": payload.audit_receipt,
             "Cache-Control": "no-store",
         },
     )

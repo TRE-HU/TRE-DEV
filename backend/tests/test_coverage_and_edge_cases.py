@@ -323,12 +323,19 @@ def test_governance_edge_cases_hash_deid_and_auth_endpoints(test_env, tokens):
     assert prod_client.get("/api/openapi.json").status_code == 404
     assert prod_client.get("/").json()["docs"] is None
 
-    # Cookie-based auth + /personas + /logout + /tokens list + /notifications
+    # Cookie-based auth + browser /login + /personas + /logout + /tokens list + /notifications
     assert c.get("/api/v1/auth/personas").status_code == 200
     assert c.post("/api/v1/auth/dev-login", json={"email": "nobody@example.org"}).status_code == 401
+    login_html = c.get("/api/v1/auth/login")
+    assert login_html.status_code == 200 and "amina.kamau@hospital.ke" in login_html.text
+    browser_post = c.post("/api/v1/auth/login", data={"email": "ezer.kang@howard.edu"}, follow_redirects=False)
+    assert browser_post.status_code == 303 and browser_post.headers["location"] == "/"
+    assert c.get("/api/v1/auth/me").status_code == 200  # authenticates via tre_session cookie!
+    c.post("/api/v1/auth/logout")
+    assert c.get("/api/v1/auth/me").status_code == 401
     login = c.post("/api/v1/auth/dev-login", json={"email": "ezer.kang@howard.edu"})
     assert login.status_code == 200
-    assert c.get("/api/v1/auth/me").status_code == 200  # authenticates via tre_session cookie!
+    assert c.get("/api/v1/auth/me").status_code == 200
     c.post("/api/v1/auth/logout")
     assert c.get("/api/v1/auth/me").status_code == 401
     assert c.get("/api/v1/auth/tokens", headers=tokens["researcher"]).status_code == 200

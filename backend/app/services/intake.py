@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.exceptions import (
     DomainValidationError,
+    ForbiddenError,
     NotFoundError,
     OverwriteRejectedError,
     PayloadTooLargeError,
@@ -448,6 +449,22 @@ class IntakeService:
             raise NotFoundError(f"Dataset '{dataset_id}' not found")
         return ds
 
+    def assert_coordinator_owner(self, principal: AuthenticatedPrincipal, ds: Dataset) -> None:
+        if principal.role == UserRole.COORDINATOR and ds.uploaded_by != principal.user_id:
+            raise ForbiddenError("Coordinators may only manage datasets they uploaded")
+
+    def list_coordinator_datasets(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+    ) -> list[Dataset]:
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        stmt = select(Dataset)
+        if principal.role == UserRole.COORDINATOR:
+            stmt = stmt.where(Dataset.uploaded_by == principal.user_id)
+        stmt = stmt.order_by(Dataset.created_at.desc())
+        return list(db.scalars(stmt).all())
+
     def flag_or_define_local_term(
         self,
         db: Session,
@@ -461,6 +478,7 @@ class IntakeService:
         """UC-3 Document local term: flag a site term (unresolved) or save a non-empty definition."""
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
 
         clean_term = (term or "").strip()
         if not clean_term:
@@ -517,6 +535,7 @@ class IntakeService:
         """Bulk-import Anu's `kisumu_local_terms.csv` (term,definition) into UC-3 LocalTerms."""
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
         try:
             reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
         except Exception as exc:
@@ -545,6 +564,7 @@ class IntakeService:
         """Bulk-import FAIR dictionary CSV (matches `kisumu_baseline_dictionary.csv`) & suggest translations."""
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
         try:
             reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
         except Exception as exc:
@@ -611,6 +631,7 @@ class IntakeService:
         """Update FAIR dictionary field metadata, identifier flag, translation acceptance (TRE-08), or cohort visibility."""
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN, UserRole.CUSTODIAN})
         ds = self.get_dataset(db, dataset_id)
+        self.assert_coordinator_owner(principal, ds)
         field_def = db.scalar(
             select(FieldDefinition).where(
                 FieldDefinition.dataset_id == ds.dataset_id,

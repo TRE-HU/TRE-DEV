@@ -1,7 +1,7 @@
 import { invalidResponse } from './client'
 import { record } from './decoders'
 import { ApiError, type Access, type Dataset, type Field, type Project, type Readiness, type Request, type User } from './types'
-import type { Intake } from './workflows'
+import type { Intake, Review } from './workflows'
 
 export function object(value: unknown) {
   if (!record(value)) throw invalidResponse()
@@ -47,7 +47,6 @@ export function session(value: unknown): User {
   }
   return { userId: string(item.user_id), displayName: string(item.name), role: roles[role] }
 }
-
 export function project(value: unknown): Project {
   const item = object(value)
   return { projectId: string(item.project_id), title: string(item.title), description: string(item.description),
@@ -66,7 +65,19 @@ export function accessRequest(value: unknown): Request {
   return { requestId: string(item.request_id), projectId: string(item.project_id), datasetId: string(item.dataset_id),
     requesterId: string(item.requester_id), purpose: string(item.purpose), benefit: string(item.benefit), status,
     visibleReason: optionalString(item.decision_reason), decidedAt: optionalString(item.decided_at),
-    decidedBy: optionalString(item.reviewed_by), submittedAt: string(item.created_at), downloadAllowed: boolean(item.download_allowed) }
+    decidedBy: optionalString(item.reviewed_by), decisionAuditReference: optionalString(item.decision_audit_reference),
+    submittedAt: string(item.created_at), downloadAllowed: boolean(item.download_allowed) }
+}
+export function accessRequestReview(value: unknown, datasetTitle?: string, projectTitle?: string): Review {
+  const item = object(value)
+  const req = accessRequest(item)
+  return {
+    ...req,
+    datasetTitle: datasetTitle ?? req.datasetId,
+    projectTitle: projectTitle ?? req.projectId,
+    requesterName: optionalString(item.requester_name) ?? req.requesterId ?? 'Requester unavailable',
+    requesterInstitution: optionalString(item.requester_institution),
+  }
 }
 export function dictionaryField(value: unknown): Field {
   const item = object(value)
@@ -79,7 +90,7 @@ export function dictionaryField(value: unknown): Field {
     allowedValues: dataType === 'category' && enumerated ? allowed : undefined,
     description: optionalString(item.notes), isIdentifier: boolean(item.is_identifier),
     acceptedTranslation: boolean(item.translation_accepted) ? optionalString(item.accepted_translation) : undefined,
-    filterable: boolean(item.cohort_filter_enabled) && dataType !== 'date' && dataType !== 'text' }
+    filterable: boolean(item.cohort_filter_enabled) && dataType !== 'text' }
 }
 export function coordinatorDataset(value: unknown, detail = true): Intake {
   const item = object(value)
@@ -90,9 +101,10 @@ export function coordinatorDataset(value: unknown, detail = true): Intake {
     required: [], missing: [], missingValues: Object.fromEntries(Object.entries(object(report.missing_value_counts)).map(([name, total]) => [name, count(total)])),
     errors: items(report.blocking_errors, string), warnings: items(report.warnings, string),
   } : undefined
-  const checksum = string(item.origin_sha256)
+  const checksum = optionalString(item.origin_sha256) ?? ''
+  const originObjectId = optionalString(item.origin_object_id)
   return { datasetId: dataset.datasetId, title: dataset.title, description: dataset.description, sourceInstitution: dataset.sourceInstitution,
-    filename: string(item.file_name), status: dataset.readiness, objectId: string(item.origin_object_id),
+    filename: string(item.file_name), status: dataset.readiness, objectId: originObjectId || undefined,
     analysisObjectId: optionalString(item.analysis_object_id), prepared: boolean(item.is_prepared),
     issues: checkReport?.errors ?? [], checkReport,
     fields: detail ? items(item.fields, dictionaryField) : undefined,

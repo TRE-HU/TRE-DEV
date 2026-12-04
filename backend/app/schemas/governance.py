@@ -58,12 +58,15 @@ class AccessRequestOut(BaseModel):
     project_id: str
     dataset_id: str
     requester_id: str
+    requester_name: str | None = None
+    requester_institution: str | None = None
     purpose: str
     benefit: str
     status: str
     download_allowed: bool
     reviewed_by: str | None = None
     decision_reason: str | None = None
+    decision_audit_reference: str | None = None
     decided_at: datetime | None = None
     created_at: datetime
 
