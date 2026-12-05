@@ -70,6 +70,11 @@ class PayloadTooLargeError(TREError):
     code = "payload_too_large"
 
 
+class TooManyRequestsError(TREError):
+    status_code = 429
+    code = "too_many_requests"
+
+
 class ServiceUnavailableError(TREError):
     status_code = 503
     code = "service_unavailable"

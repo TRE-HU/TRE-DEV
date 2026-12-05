@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from app.api.deps import get_app_settings, get_identity_provider, get_notification_service, get_storage
 from app.core.config import Settings
 from app.core.database import Base, get_db
+from app.core.rate_limit import rate_limiter
 from app.core.security import TREIdentityProvider
 from app.main import create_app
 from app.services.notifications import AsyncNotificationService
@@ -60,6 +61,7 @@ KISUMU_LOCAL_TERMS_CSV = (
 
 @pytest.fixture()
 def test_env(tmp_path: Path):
+    rate_limiter.reset()
     db_file = tmp_path / "test_tre.db"
     vault_dir = tmp_path / "vault"
     settings = Settings(
@@ -108,6 +110,7 @@ def test_env(tmp_path: Path):
         "notifications": notifs,
         "settings": settings,
     }
+    rate_limiter.reset()
     engine.dispose()
 
 

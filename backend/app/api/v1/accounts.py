@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_current_user
 from app.core.config import Settings
 from app.core.database import get_db
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import AuthenticatedPrincipal
 from app.schemas.accounts import (
     AccountApplicationCreate,
@@ -33,10 +34,12 @@ router = APIRouter(prefix="/api/v1", tags=["Account Onboarding & Profile"])
 )
 def create_account_application(
     body: AccountApplicationCreate,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> AccountApplicationOut:
+    enforce_rate_limit(request, settings, scope="account_apply")
     svc = AccountService(settings=settings)
     app_out, raw_token = svc.submit_application(db, body)
     if settings.auth_mode == "dev_stub" and settings.environment.lower() != "prod":
@@ -67,9 +70,11 @@ def get_account_application(
 )
 def resend_account_verification(
     application_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> Response:
+    enforce_rate_limit(request, settings, scope="account_resend")
     svc = AccountService(settings=settings)
     raw_token = svc.resend_verification(db, application_id)
     resp = Response(status_code=204)
@@ -110,9 +115,11 @@ def review_account_application(
 )
 def verify_account_email(
     body: EmailVerificationRequest,
+    request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> AccountApplicationOut:
+    enforce_rate_limit(request, settings, scope="account_verify")
     svc = AccountService(settings=settings)
     return svc.verify_email(db, body.token)
 
@@ -124,9 +131,11 @@ def verify_account_email(
 )
 def check_account_invitation(
     body: InvitationCheckRequest,
+    request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> InvitationCheckOut:
+    enforce_rate_limit(request, settings, scope="account_invite_check")
     svc = AccountService(settings=settings)
     return InvitationCheckOut(eligible=svc.check_invitation(db, body.invitation))
 

@@ -85,7 +85,7 @@ class LocalWormStorage:
     def _resolve_path(self, object_id: str) -> Path:
         key = validate_object_id(object_id)
         target = (self.root / key).resolve()
-        if not str(target).startswith(str(self.root)):
+        if not target.is_relative_to(self.root):
             raise DomainValidationError("Object path escapes vault root")
         return target
 

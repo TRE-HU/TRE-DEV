@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.deps import get_app_settings
 from app.api.v1 import api_router
-from app.core.config import Settings, get_settings
+from app.core.config import DEFAULT_DEV_JWT_SECRET, Settings, get_settings
 from app.core.database import SessionLocal, init_db
 from app.core.exceptions import TREError
 from app.services.seed import seed_demo_users
@@ -58,8 +58,23 @@ def _resolve_frontend_dist(dist_dir: str) -> Path | None:
     return None
 
 
+def _validate_production_config(cfg: Settings) -> None:
+    """Fail fast on insecure defaults when running in production (OWASP A02/A05)."""
+    if cfg.environment.strip().lower() not in {"prod", "production"}:
+        return
+    if cfg.auth_mode == "dev_stub":
+        raise RuntimeError("Insecure production configuration: TRE_AUTH_MODE=dev_stub is prohibited in production")
+    if cfg.jwt_secret == DEFAULT_DEV_JWT_SECRET or len(cfg.jwt_secret) < 32:
+        raise RuntimeError("Insecure production configuration: TRE_JWT_SECRET must be a strong >=32-byte secret")
+    if "*" in cfg.cors_origin_list:
+        raise RuntimeError("Insecure production configuration: wildcard TRE_CORS_ORIGINS='*' is prohibited in production")
+    if cfg.translation_api_url.strip() and not cfg.translation_api_url.strip().startswith("https://"):
+        raise RuntimeError("Insecure production configuration: TRE_TRANSLATION_API_URL must use HTTPS in production")
+
+
 def create_app(settings: Settings | None = None, *, seed_on_startup: bool = True) -> FastAPI:
     cfg = settings or get_settings()
+    _validate_production_config(cfg)
     spa_root = _resolve_frontend_dist(cfg.frontend_dist_dir)
 
     @asynccontextmanager
@@ -136,6 +151,8 @@ def create_app(settings: Settings | None = None, *, seed_on_startup: bool = True
         response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
         if request.url.path.startswith("/api/v1/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        if cfg.environment.strip().lower() not in {"dev", "local", "test"}:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         if request.url.path not in DOCS_PATHS:
             response.headers.setdefault("Content-Security-Policy", SPA_CSP)
         return response

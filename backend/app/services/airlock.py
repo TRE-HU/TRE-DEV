@@ -107,6 +107,23 @@ class OutboundAirlockService:
         if ds.status != DatasetStatus.ANALYSIS_READY.value or not ds.analysis_object_id:
             raise StateConflictError("Download unavailable: dataset is not AnalysisReady")
 
+        if 0 < ds.row_count < ds.min_cohort_size:
+            AuditService.record(
+                db,
+                action="download_denied",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=dataset_id,
+                file_name=ds.file_name,
+                outcome="denied",
+                details={"project_id": project_id, "reason": f"Row count below min_cohort_size ({ds.min_cohort_size})"},
+                commit=True,
+            )
+            raise ForbiddenError(
+                f"Download suppressed: dataset row count ({ds.row_count}) is below minimum threshold ({ds.min_cohort_size})"
+            )
+
         # Strictly read ONLY analysis_object_id — NEVER origin_object_id!
         data = self.storage.get(ds.analysis_object_id)
         actual_sha = compute_sha256(data)
@@ -333,6 +350,21 @@ class OutboundAirlockService:
             clauses = [FilterClause(field=c["field"], op=c["op"], value=c.get("value")) for c in raw_clauses]
             reader = csv.DictReader(io.StringIO(raw_analysis.decode("utf-8-sig")))
             filtered = apply_row_filters(list(reader), clauses, logic=view.filter_logic)
+            if 0 < len(filtered) < ds.min_cohort_size:
+                AuditService.record(
+                    db,
+                    action="airlock_export_denied",
+                    actor_id=principal.user_id,
+                    actor_role=principal.role.value,
+                    resource_type="outbound_airlock",
+                    resource_id=export_req.export_id,
+                    outcome="denied",
+                    details={"reason": f"Cohort count ({len(filtered)}) below min_cohort_size ({ds.min_cohort_size})"},
+                    commit=True,
+                )
+                raise ForbiddenError(
+                    f"Outbound airlock export suppressed: cohort count ({len(filtered)}) is below minimum threshold ({ds.min_cohort_size})"
+                )
             if export_req.export_format == "json":
                 projected = [{c: r.get(c, "") for c in cols} for r in filtered]
                 payload_bytes = json.dumps(projected, indent=2).encode("utf-8")

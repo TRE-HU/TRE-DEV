@@ -68,6 +68,20 @@ def _to_comparable_date(val: Any) -> date | None:
         return None
 
 
+_BOOL_TRUE = {"yes", "true", "1"}
+_BOOL_FALSE = {"no", "false", "0"}
+
+
+def _eq_values(raw_lower: str, target_lower: str) -> bool:
+    if raw_lower == target_lower:
+        return True
+    if target_lower in _BOOL_TRUE and raw_lower in _BOOL_TRUE:
+        return True
+    if target_lower in _BOOL_FALSE and raw_lower in _BOOL_FALSE:
+        return True
+    return False
+
+
 def match_clause(row: dict[str, str], clause: FilterClause) -> bool:
     raw = (row.get(clause.field) or "").strip()
     op = clause.op.lower()
@@ -78,9 +92,9 @@ def match_clause(row: dict[str, str], clause: FilterClause) -> bool:
     if op == "not_empty":
         return raw != ""
     if op == "eq":
-        return raw.lower() == str(clause.value).strip().lower()
+        return _eq_values(raw.lower(), str(clause.value).strip().lower())
     if op == "ne":
-        return raw.lower() != str(clause.value).strip().lower()
+        return not _eq_values(raw.lower(), str(clause.value).strip().lower())
     if op == "contains":
         return str(clause.value).strip().lower() in raw.lower()
     if op == "in":

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import secrets
 from html import escape
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Cookie, Depends, Form, Query, Response
+from fastapi import APIRouter, Cookie, Depends, Form, Query, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -22,6 +24,7 @@ from app.core.exceptions import (
     NotFoundError,
     UnauthorizedError,
 )
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import AuthenticatedPrincipal, TREIdentityProvider
 from app.models.entities import ApiToken, User
 from app.schemas.auth import (
@@ -87,6 +90,7 @@ def list_personas(
 @router.post("/dev-login", response_model=TokenResponse, summary="Issue a dev/staging OIDC stub JWT for a persona")
 def dev_login(
     body: DevLoginRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
     idp: TREIdentityProvider = Depends(get_identity_provider),
@@ -94,8 +98,20 @@ def dev_login(
 ) -> TokenResponse:
     if settings.auth_mode != "dev_stub":
         raise ForbiddenError("Dev login is disabled outside dev_stub mode")
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    enforce_rate_limit(request, settings, scope="auth_login")
+    clean_email = body.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == clean_email))
     if user is None or not user.is_active:
+        AuditService.record(
+            db,
+            action="auth_failed",
+            actor_id=f"email:{clean_email or 'blank'}",
+            actor_role="unknown",
+            resource_type="session",
+            outcome="failed",
+            details={"auth_mode": settings.auth_mode, "flow": "dev_login"},
+            commit=True,
+        )
         raise UnauthorizedError("Unknown or inactive user email")
 
     token = idp.issue_dev_token(user)
@@ -113,10 +129,33 @@ def dev_login(
 
 
 @router.post("/logout", status_code=204, response_class=Response, summary="Clear session & CSRF cookies")
-def logout(settings: Settings = Depends(get_app_settings)) -> Response:
+def logout(
+    tre_session: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+    idp: TREIdentityProvider = Depends(get_identity_provider),
+    settings: Settings = Depends(get_app_settings),
+) -> Response:
+    if tre_session:
+        try:
+            principal = idp.verify(tre_session, db)
+            AuditService.record(
+                db,
+                action="signed_out",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="session",
+                commit=True,
+            )
+        except Exception:
+            pass
     resp = Response(status_code=204)
     _clear_auth_cookies(resp, settings)
     return resp
+
+
+def _pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 @router.get("/login", response_class=HTMLResponse, summary="Browser sign-in entry (dev persona picker or OIDC redirect)")
@@ -128,23 +167,35 @@ def browser_login_page(
         if not settings.oidc_issuer:
             raise ForbiddenError("Browser dev login is disabled outside dev_stub mode")
         state = secrets.token_urlsafe(32)
+        verifier = secrets.token_urlsafe(48)
         params: dict[str, str] = {
             "response_type": "code",
             "scope": "openid profile email",
             "state": state,
+            "code_challenge": _pkce_challenge(verifier),
+            "code_challenge_method": "S256",
         }
         if settings.oidc_client_id:
             params["client_id"] = settings.oidc_client_id
         if settings.oidc_redirect_uri:
             params["redirect_uri"] = settings.oidc_redirect_uri
         redirect_url = settings.oidc_issuer.rstrip("/") + "/authorize?" + urlencode(params)
+        secure_cookie = settings.environment.lower() not in {"dev", "local", "test"}
         resp = RedirectResponse(url=redirect_url, status_code=302)
         resp.set_cookie(
             key="tre_oidc_state",
             value=state,
             httponly=True,
             samesite="lax",
-            secure=settings.environment.lower() not in {"dev", "local", "test"},
+            secure=secure_cookie,
+            max_age=600,
+        )
+        resp.set_cookie(
+            key="tre_oidc_verifier",
+            value=verifier,
+            httponly=True,
+            samesite="lax",
+            secure=secure_cookie,
             max_age=600,
         )
         return resp
@@ -180,6 +231,7 @@ def browser_login_page(
 
 @router.post("/login", summary="Complete browser sign-in, set HttpOnly session cookie, and redirect to SPA")
 def browser_login_submit(
+    request: Request,
     email: str = Form(...),
     db: Session = Depends(get_db),
     idp: TREIdentityProvider = Depends(get_identity_provider),
@@ -187,8 +239,20 @@ def browser_login_submit(
 ) -> Response:
     if settings.auth_mode != "dev_stub":
         raise ForbiddenError("Browser dev login is disabled outside dev_stub mode")
-    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    enforce_rate_limit(request, settings, scope="auth_login")
+    clean_email = email.strip().lower()
+    user = db.scalar(select(User).where(User.email == clean_email))
     if user is None or not user.is_active:
+        AuditService.record(
+            db,
+            action="auth_failed",
+            actor_id=f"email:{clean_email or 'blank'}",
+            actor_role="unknown",
+            resource_type="session",
+            outcome="failed",
+            details={"auth_mode": settings.auth_mode, "flow": "browser_login"},
+            commit=True,
+        )
         raise UnauthorizedError("Unknown or inactive user email")
 
     token = idp.issue_dev_token(user)
@@ -206,11 +270,12 @@ def browser_login_submit(
     return resp
 
 
-@router.get("/callback", summary="OIDC authorization-code callback (exchanges code, verifies JWT/JWKS, sets session cookie)")
+@router.get("/callback", summary="OIDC authorization-code callback (exchanges code with PKCE, verifies JWT/JWKS, sets session cookie)")
 def oidc_callback(
     code: str = Query(...),
     state: str = Query(...),
     tre_oidc_state: str | None = Cookie(default=None),
+    tre_oidc_verifier: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
     idp: TREIdentityProvider = Depends(get_identity_provider),
     settings: Settings = Depends(get_app_settings),
@@ -225,12 +290,16 @@ def oidc_callback(
     )
     if not token_url or not settings.oidc_client_id:
         raise DomainValidationError("OIDC token endpoint or client_id is not configured")
+    if settings.require_https_externals and not token_url.startswith("https://"):
+        raise UnauthorizedError("OIDC token endpoint must use HTTPS")
 
     form_data = {
         "grant_type": "authorization_code",
         "code": code,
         "client_id": settings.oidc_client_id,
     }
+    if tre_oidc_verifier:
+        form_data["code_verifier"] = tre_oidc_verifier
     if settings.oidc_client_secret:
         form_data["client_secret"] = settings.oidc_client_secret
     if settings.oidc_redirect_uri:
@@ -251,6 +320,7 @@ def oidc_callback(
     resp = RedirectResponse(url="/", status_code=303)
     _set_auth_cookies(resp, raw_jwt, settings)
     resp.delete_cookie(key="tre_oidc_state", httponly=True, samesite="lax")
+    resp.delete_cookie(key="tre_oidc_verifier", httponly=True, samesite="lax")
     AuditService.record(
         db,
         action="signed_in",
