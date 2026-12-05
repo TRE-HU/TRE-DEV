@@ -30,8 +30,10 @@ const dictionary: Record<string, [Exclude<Answer, 'Keep'>, string]> = {
   'हाँ': ['Yes', 'hi'], 'हां': ['Yes', 'hi'], haan: ['Yes', 'hi'], haa: ['Yes', 'hi'],
   'नहीं': ['No', 'hi'], 'नही': ['No', 'hi'], nahi: ['No', 'hi'], nahin: ['No', 'hi'],
   'पता नहीं': ['Unknown', 'hi'], 'pata nahi': ['Unknown', 'hi'],
-  oui: ['Yes', 'fr'], non: ['No', 'fr'], 'sí': ['Yes', 'es'], si: ['Yes', 'es'],
-  sim: ['Yes', 'pt'], 'não': ['No', 'pt'], nao: ['No', 'pt'],
+  'አዎ': ['Yes', 'am'], awo: ['Yes', 'am'], 'አይ': ['No', 'am'], 'አይደለም': ['No', 'am'], ay: ['No', 'am'], 'አላውቅም': ['Unknown', 'am'],
+  oui: ['Yes', 'fr'], non: ['No', 'fr'], 'je ne sais pas': ['Unknown', 'fr'],
+  'sí': ['Yes', 'es'], si: ['Yes', 'es'], 'no sé': ['Unknown', 'es'],
+  sim: ['Yes', 'pt'], 'não': ['No', 'pt'], nao: ['No', 'pt'], 'não sei': ['Unknown', 'pt'],
 }
 const missing = new Set(['', 'N/A', 'NA', 'n/a'])
 

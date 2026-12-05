@@ -40,6 +40,17 @@ test('built startup fails safely and discovery sends real query parameters @visu
     if (query.get('q') === 'trial') searched = true
     return route.fulfill({ json: query.get('q') === 'unknown' ? [] : [dataset] })
   })
+  await page.route(api + '/datasets/d', route => route.fulfill({
+    json: {
+      ...dataset,
+      origin_object_id: '',
+      origin_sha256: '',
+      check_report: {},
+      answer_translations: [],
+      fields: [field, { ...field, field_name: 'ccc_number', label: 'CCC number', is_identifier: true }],
+      local_terms: [{ term: 'LDL', definition: 'Lower than detectable limit' }],
+    },
+  }))
   await page.goto(origin + '/discover?scenario=clean')
   await expect(page.getByRole('alert')).toContainText('service is unavailable')
   await expect(page.getByRole('button', { name: /demo/i })).toHaveCount(0)
@@ -59,6 +70,9 @@ test('built startup fails safely and discovery sends real query parameters @visu
   await page.getByRole('link', { name: dataset.title }).click()
   await expect(page.getByRole('heading', { name: dataset.title })).toBeVisible()
   await expect(page.getByText('not-public-origin-id')).toHaveCount(0)
+  await expect(page.getByText('CCC number')).toHaveCount(0)
+  await expect(page.getByText('Outcome score')).toBeVisible()
+  await expect(page.getByText('Lower than detectable limit')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Request access' })).toBeVisible()
 })
 
