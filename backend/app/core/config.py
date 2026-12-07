@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_DEV_JWT_SECRET = "tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -35,7 +37,7 @@ class Settings(BaseSettings):
 
     # Identity Provider / OIDC
     auth_mode: Literal["dev_stub", "oidc_jwks"] = "dev_stub"
-    jwt_secret: str = "tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b"
+    jwt_secret: str = DEFAULT_DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 120
     oidc_issuer: str = ""
@@ -54,12 +56,15 @@ class Settings(BaseSettings):
     # Optional built React SPA directory (set in full-stack Docker/AWS deployments)
     frontend_dist_dir: str = ""
 
-    # Operational limits & privacy controls (Safe Outputs + OWASP A10)
+    # Operational limits & privacy controls (Safe Outputs + OWASP A10 / API4)
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
     max_explore_rows: int = 500
     default_min_cohort_size: int = 1
     deid_hash_salt: str = "ghtre-deid"
     translation_api_url: str = "https://api.mymemory.translated.net/get"
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    rate_limit_max_requests: int = 30
     cors_origins: str = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:5500,http://127.0.0.1:8080"
 
     # Async notification webhook (optional; never blocks HTTP decision responses)

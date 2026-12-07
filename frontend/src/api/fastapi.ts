@@ -3,7 +3,7 @@ import type { Application, Profile } from './accounts'
 import type { ActivityEvent, Receipt } from './audit'
 import type { ApiConfig } from './config'
 import { checks, pageOf, record } from './decoders'
-import { accessRequest, accessRequestReview, boolean, coordinatorDataset, count, dictionaryField, disclosure, finite, items, object, project, session, string } from './fastapi-models'
+import { accessRequest, accessRequestReview, boolean, coordinatorDataset, count, dictionaryField, disclosure, discoveryDetail, finite, items, object, project, session, string } from './fastapi-models'
 import { readDownload } from './http'
 import { ApiError, type Dataset, type Page, type Request, type Row, type TreApi, type View, type ViewInput } from './types'
 
@@ -179,7 +179,10 @@ export function createFastApi(config: ApiConfig): TreApi {
         facets: { institutions: result.flatMap(item => item.sourceInstitution ?? []), fileTypes: result.flatMap(item => item.fileType ?? []),
           readiness: result.map(item => item.readiness) } }
     },
-    discoveryMetadata: catalogueItem,
+    async discoveryMetadata(dataset, signal) {
+      const item = await read(datasetPath(dataset), discoveryDetail, signal)
+      return scoped(item, item.datasetId === dataset)
+    },
     async datasets(projectId, signal) {
       const [datasets, requests] = await Promise.all([catalogue(signal), projectRequests(projectId, signal)])
       return datasets.flatMap(item => {

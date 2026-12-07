@@ -95,19 +95,21 @@ def test_validate_single_answer_term_and_mymemory_unit(monkeypatch: pytest.Monke
         def json(self) -> dict:
             return self._payload
 
-    def _ok_get(url, params=None, timeout=None):
+    def _ok_get(url, params=None, timeout=None, **kwargs):
         captured["url"] = url
         captured["params"] = params
+        captured["follow_redirects"] = kwargs.get("follow_redirects")
         return _FakeResp({"responseStatus": 200, "responseData": {"translatedText": "Hell yeah.&#10;"}})
 
     monkeypatch.setattr("app.services.translation.httpx.get", _ok_get)
     assert svc.suggest_answer("जी हाँ", "hi") == "Hell yeah."
     assert captured["params"] == {"q": "जी हाँ", "langpair": "hi|en"}
+    assert captured["follow_redirects"] is False
 
     # Quota finished -> 503 ServiceUnavailableError
     monkeypatch.setattr(
         "app.services.translation.httpx.get",
-        lambda url, params=None, timeout=None: _FakeResp({"quotaFinished": True, "responseStatus": 429}),
+        lambda url, params=None, timeout=None, **kwargs: _FakeResp({"quotaFinished": True, "responseStatus": 429}),
     )
     with pytest.raises(ServiceUnavailableError, match="daily limit"):
         svc.suggest_answer("जी हाँ", "hi")
@@ -115,14 +117,14 @@ def test_validate_single_answer_term_and_mymemory_unit(monkeypatch: pytest.Monke
     # Non-200 / empty translation -> 503
     monkeypatch.setattr(
         "app.services.translation.httpx.get",
-        lambda url, params=None, timeout=None: _FakeResp({"responseStatus": 500, "responseData": {}}),
+        lambda url, params=None, timeout=None, **kwargs: _FakeResp({"responseStatus": 500, "responseData": {}}),
     )
     with pytest.raises(ServiceUnavailableError):
         svc.suggest_answer("जी हाँ", "hi")
 
     monkeypatch.setattr(
         "app.services.translation.httpx.get",
-        lambda url, params=None, timeout=None: _FakeResp({"responseStatus": 200, "responseData": {"translatedText": "   "}}),
+        lambda url, params=None, timeout=None, **kwargs: _FakeResp({"responseStatus": 200, "responseData": {"translatedText": "   "}}),
     )
     with pytest.raises(ServiceUnavailableError):
         svc.suggest_answer("जी हाँ", "hi")
@@ -387,3 +389,112 @@ def test_alembic_0003_upgrade_and_downgrade(tmp_path: Path, monkeypatch: pytest.
     finally:
         monkeypatch.delenv("TRE_DATABASE_URL", raising=False)
         get_settings.cache_clear()
+
+
+def test_translation_privacy_boundaries_type_upgrade_and_dictionary_redaction(test_env, tokens):
+    """Verify server-side PII protection on online translation, post-translation filterable types, and TRE-08 redaction."""
+    c = test_env["client"]
+    stub = _StubTranslator("Yes")
+    c.app.dependency_overrides[get_translator] = lambda: stub
+
+    # Upload CSV containing both an identifier column (participant_name) and non-English boolean columns
+    csv_with_pii = (
+        "patient_id,age,visit_date,participant_name,on_art,ltfu_flag\n"
+        "DEL-01,34,2025-04-01,Wanjiku Oloo,हाँ,नहीं\n"
+        "DEL-02,41,2025-04-02,Priya Sharma,जी हाँ,नहीं\n"
+        "DEL-03,29,2025-04-03,Amit Patel,पता नहीं,हाँ\n"
+        "DEL-04,52,2025-04-04,Neha Verma,शायद,नहीं\n"
+    ).encode("utf-8")
+    up = c.post(
+        "/api/v1/datasets/upload",
+        headers=tokens["coordinator"],
+        files={"file": ("delhi-pii.csv", csv_with_pii, "text/csv")},
+        data={"title": "Delhi Privacy Check", "site": "Delhi"},
+    )
+    assert up.status_code == 201, up.text
+    ds_id = up.json()["dataset_id"]
+
+    # 1. Attempting to send an identifier value ("Wanjiku Oloo") or arbitrary string to MyMemory MUST fail (422)
+    #    and MUST NOT reach the upstream translator or store raw PII in the audit ledger
+    pii_req = c.post(
+        f"/api/v1/datasets/{ds_id}/answer-translations/suggest",
+        headers=tokens["coordinator"],
+        json={"value": "Wanjiku Oloo", "language": "hi"},
+    )
+    assert pii_req.status_code == 422
+    assert stub.calls == []
+
+    # Verify rejected PII text was NOT written to audit details
+    audit_rows = c.get("/api/v1/audit?action=online_translation_requested", headers=tokens["custodian"])
+    assert audit_rows.status_code == 200
+    assert "Wanjiku Oloo" not in audit_rows.text
+
+    # 2. Attempting to save answer translations targeting an identifier column MUST fail (422)
+    bad_col = c.post(
+        f"/api/v1/datasets/{ds_id}/answer-translations",
+        headers=tokens["coordinator"],
+        json={
+            "items": [
+                {"value": "Wanjiku Oloo", "columns": {"participant_name": 1}, "total": 1, "language": "hi", "answer": "Keep"}
+            ]
+        },
+    )
+    assert bad_col.status_code == 422
+
+    # 3. Valid non-identifier term succeeds -> confirm answers -> process upgrades data_type for Explore filtering
+    ok_sug = c.post(
+        f"/api/v1/datasets/{ds_id}/answer-translations/suggest",
+        headers=tokens["coordinator"],
+        json={"value": "जी हाँ", "language": "hi"},
+    )
+    assert ok_sug.status_code == 200
+    assert stub.calls == [("जी हाँ", "hi")]
+
+    save_ok = c.post(
+        f"/api/v1/datasets/{ds_id}/answer-translations",
+        headers=tokens["coordinator"],
+        json={
+            "items": [
+                {"value": "हाँ", "columns": {"on_art": 1, "ltfu_flag": 1}, "total": 2, "language": "hi", "answer": "Yes"},
+                {"value": "नहीं", "columns": {"ltfu_flag": 3}, "total": 3, "language": "hi", "answer": "No"},
+                {"value": "जी हाँ", "columns": {"on_art": 1}, "total": 1, "language": "hi", "answer": "Yes"},
+                {"value": "पता नहीं", "columns": {"on_art": 1}, "total": 1, "language": "hi", "answer": "Unknown"},
+                {"value": "शायद", "columns": {"on_art": 1}, "total": 1, "language": "hi", "answer": "Keep"},
+            ]
+        },
+    )
+    assert save_ok.status_code == 200
+
+    proc = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={"identifier_mode": "drop"})
+    assert proc.status_code == 200, proc.text
+    fields_by_name = {f["field_name"]: f for f in proc.json()["fields"]}
+    # ltfu_flag is now pure Yes/No -> upgraded from string to boolean so researchers can filter it
+    assert fields_by_name["ltfu_flag"]["data_type"] == "boolean"
+    # on_art has Yes + Keep('शायद') -> upgraded from string to category with allowed_values
+    assert fields_by_name["on_art"]["data_type"] == "category"
+    assert "Yes" in fields_by_name["on_art"]["allowed_values"]
+    assert "शायद" in fields_by_name["on_art"]["allowed_values"]
+
+    # 4. FAIR dictionary translation acceptance promotion & un-acceptance redaction (TRE-08)
+    accept = c.patch(
+        f"/api/v1/datasets/{ds_id}/dictionary/on_art",
+        headers=tokens["coordinator"],
+        json={"suggested_translation": "Currently on ART", "translation_accepted": True},
+    )
+    assert accept.status_code == 200
+    assert accept.json()["accepted_translation"] == "Currently on ART"
+    assert accept.json()["translation_accepted"] is True
+
+    # Un-accept -> researcher MUST NOT see accepted_translation or suggested_translation
+    unaccept = c.patch(
+        f"/api/v1/datasets/{ds_id}/dictionary/on_art",
+        headers=tokens["coordinator"],
+        json={"translation_accepted": False},
+    )
+    assert unaccept.status_code == 200
+    res_view = c.get(f"/api/v1/datasets/{ds_id}", headers=tokens["researcher"])
+    assert res_view.status_code == 200
+    res_on_art = next(f for f in res_view.json()["fields"] if f["field_name"] == "on_art")
+    assert res_on_art["suggested_translation"] is None
+    assert res_on_art["accepted_translation"] is None
+

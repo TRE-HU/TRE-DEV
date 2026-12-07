@@ -89,6 +89,7 @@ class LocalClinicalTranslationService:
                 api_url,
                 params={"q": clean_val, "langpair": f"{clean_lang}|en"},
                 timeout=6.0,
+                follow_redirects=False,
             )
             resp.raise_for_status()
             body = resp.json()

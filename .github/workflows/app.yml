@@ -206,7 +206,8 @@ jobs:
               "TRE_LOCAL_STORAGE_DIR=/var/lib/tre_vault" \
               "TRE_AUTH_MODE=dev_stub" \
               "TRE_JWT_SECRET=${JWT_SECRET}" \
-              "TRE_CORS_ORIGINS=*" \
+              "TRE_ENFORCE_CSRF_TOKEN=true" \
+              "TRE_CORS_ORIGINS=http://localhost:3000,http://localhost:5173" \
               "POSTGRES_PASSWORD=${PG_PASS}" > /opt/tre/.env
             chmod 600 /opt/tre/.env
           fi
@@ -238,6 +239,7 @@ jobs:
             --network tre-net \
             --restart unless-stopped \
             --env-file /opt/tre/.env \
+            -e TRE_ENFORCE_CSRF_TOKEN=true \
             -e TRE_STORAGE_BACKEND=local \
             -e TRE_LOCAL_STORAGE_DIR=/var/lib/tre_vault \
             -v /opt/tre/vault:/var/lib/tre_vault \

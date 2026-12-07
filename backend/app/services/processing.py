@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -27,6 +28,19 @@ from app.services.audit import AuditService
 from app.services.storage import ObjectStorage, compute_sha256
 
 DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%b-%y", "%d-%b-%Y", "%m/%d/%Y")
+_NEG_NUMBER_RE = re.compile(r"^-\d+(\.\d+)?$")
+
+
+def _csv_safe_cell(val: str) -> str:
+    """Neutralize spreadsheet formula injection (=, +, @, tab, CR, non-numeric leading -) in exported CSVs (OWASP A05)."""
+    if not val:
+        return val
+    first = val[0]
+    if first in ("=", "+", "@", "\t", "\r"):
+        return "'" + val
+    if first == "-" and not _NEG_NUMBER_RE.match(val):
+        return "'" + val
+    return val
 
 
 def normalize_date(raw: str) -> str:
@@ -185,7 +199,9 @@ def deidentify_csv_bytes(
                     out_row[col] = trimmed
                 else:
                     dtype = def_map[col].data_type if col in def_map else "string"
-                    out_row[col] = normalize_cell(col, raw_val, dtype)
+                    out_row[col] = _csv_safe_cell(normalize_cell(col, raw_val, dtype))
+                if override in {"Yes", "No", "Unknown", "Keep"}:
+                    out_row[col] = _csv_safe_cell(out_row[col])
 
         if has_vl:
             raw_vl = (row.get("viral_load_copies_ml") or "").strip()
@@ -248,6 +264,17 @@ class ProcessingService:
                 f"Dataset must be in 'Checked' state to process (current state: '{ds.status}')"
             )
 
+        # UC-3 / PP-3 guard: prevent bypassing unresolved flagged local terms via direct /process API call
+        unresolved_terms = [
+            t.term
+            for t in db.scalars(select(LocalTerm).where(LocalTerm.dataset_id == ds.dataset_id)).all()
+            if t.is_flagged and (not t.is_resolved or not (t.definition or "").strip())
+        ]
+        if unresolved_terms:
+            raise DomainValidationError(
+                f"Processing blocked: unresolved local term(s) require definitions: {', '.join(unresolved_terms)}"
+            )
+
         # Transition to Processing
         ds.status = DatasetStatus.PROCESSING.value
         db.flush()
@@ -274,8 +301,36 @@ class ProcessingService:
             analysis_object_id = f"analysis/{ds.dataset_id}/{uuid.uuid4()}.csv"
             stored_analysis = self.storage.put_new(analysis_object_id, analysis_bytes)
 
-            # Register derived columns in FieldDefinition dictionary
-            existing_names = {f.field_name for f in ds.fields}
+            # Register derived columns in FieldDefinition dictionary & refresh types of translated columns
+            existing_fields = {f.field_name: f for f in ds.fields}
+            translated_cols = {
+                str(col).strip()
+                for entry in confirmed_translations
+                if isinstance(entry, dict) and entry.get("answer") in {"Yes", "No", "Unknown", "Keep"}
+                for col in (entry.get("columns") or {}).keys()
+                if str(col).strip()
+            }
+            if translated_cols:
+                out_reader = csv.DictReader(io.StringIO(analysis_bytes.decode("utf-8-sig")))
+                col_vals: dict[str, list[str]] = {c: [] for c in translated_cols if c in existing_fields}
+                for out_row in out_reader:
+                    for col in col_vals:
+                        v = (out_row.get(col) or "").strip()
+                        if v:
+                            col_vals[col].append(v)
+                for col, vals in col_vals.items():
+                    fdef = existing_fields[col]
+                    if fdef.is_identifier or not vals:
+                        continue
+                    distinct = sorted(set(vals))
+                    if all(v.lower() in {"yes", "no"} for v in distinct):
+                        fdef.data_type = "boolean"
+                    elif fdef.data_type == "string" and 2 <= len(distinct) <= 8:
+                        fdef.data_type = "category"
+                        if not fdef.allowed_values:
+                            fdef.allowed_values = ", ".join(distinct)
+
+            existing_names = set(existing_fields.keys())
             derived_meta = {
                 "vl_suppressed": ("Viral load suppressed (<1000 copies/mL)", "boolean"),
                 "phq9_total": ("PHQ-9 total depression score (0-27)", "integer"),

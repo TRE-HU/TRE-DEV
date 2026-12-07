@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, Header, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_app_settings, get_current_user, get_storage, get_translator
 from app.core.config import Settings
 from app.core.database import get_db
-from app.core.exceptions import DomainValidationError, ForbiddenError, StateConflictError
+from app.core.exceptions import DomainValidationError, ForbiddenError, PayloadTooLargeError, StateConflictError
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import Dataset, DatasetStatus, UserRole
 from app.schemas.datasets import (
@@ -38,6 +39,23 @@ from app.services.storage import ObjectStorage
 from app.services.translation import TranslationProvider
 
 router = APIRouter(prefix="/api/v1", tags=["FAIR Catalogue & Inbound Airlock"])
+
+_UPLOAD_CHUNK_BYTES = 64 * 1024
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    """Read an uploaded file in bounded chunks, rejecting oversized bodies before exhausting RAM (OWASP API4)."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise PayloadTooLargeError(f"File exceeds maximum allowed size of {max_bytes} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _can_see_intake_internals(principal: AuthenticatedPrincipal, ds: Dataset) -> bool:
@@ -81,12 +99,13 @@ def _serialize_dataset_detail(ds: Dataset, principal: AuthenticatedPrincipal) ->
     include_internals = _can_see_intake_internals(principal, ds)
     fields_out: list[FieldDefinitionOut] = []
     for f in ds.fields:
-        # Server-side identifier & unaccepted-suggestion redaction outside intake/governance roles
+        # Server-side identifier & unaccepted-translation redaction outside intake/governance roles (TRE-08)
         if not include_internals and f.is_identifier:
             continue
         out = FieldDefinitionOut.model_validate(f)
         if not include_internals and not f.translation_accepted:
             out.suggested_translation = None
+            out.accepted_translation = None
         fields_out.append(out)
 
     summary = _serialize_dataset_summary(ds, principal)
@@ -126,7 +145,7 @@ async def upload_dataset(
     storage: ObjectStorage = Depends(get_storage),
     settings: Settings = Depends(get_app_settings),
 ) -> DatasetDetailOut:
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_bounded(file, settings.max_upload_bytes)
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     req_cols = DEFAULT_REQUIRED_COLUMNS if enforce_clinical_schema else ()
     service = IntakeService(storage=storage, settings=settings)
@@ -235,6 +254,7 @@ def get_project_dataset_dictionary(
         out = FieldDefinitionOut.model_validate(f)
         if not f.translation_accepted:
             out.suggested_translation = None
+            out.accepted_translation = None
         safe_fields.append(out)
     return ProjectDictionaryOut(project_id=project_id, dataset_id=dataset_id, fields=safe_fields)
 
@@ -275,9 +295,11 @@ async def import_local_terms(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> list[LocalTermOut]:
-    service = IntakeService(storage=storage)
-    terms = service.import_local_terms_csv(db, principal, dataset_id, await file.read())
+    service = IntakeService(storage=storage, settings=settings)
+    raw = await _read_upload_bounded(file, settings.max_upload_bytes)
+    terms = service.import_local_terms_csv(db, principal, dataset_id, raw)
     return [LocalTermOut.model_validate(t) for t in terms]
 
 
@@ -292,9 +314,11 @@ async def import_dictionary(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> list[FieldDefinitionOut]:
-    service = IntakeService(storage=storage)
-    fields = service.import_dictionary_csv(db, principal, dataset_id, await file.read())
+    service = IntakeService(storage=storage, settings=settings)
+    raw = await _read_upload_bounded(file, settings.max_upload_bytes)
+    fields = service.import_dictionary_csv(db, principal, dataset_id, raw)
     return [FieldDefinitionOut.model_validate(f) for f in fields]
 
 
@@ -398,12 +422,14 @@ def save_answer_translations(
 def suggest_answer_translation(
     dataset_id: str,
     body: AnswerTranslationSuggestRequest,
+    request: Request,
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
     settings: Settings = Depends(get_app_settings),
     translator: TranslationProvider = Depends(get_translator),
 ) -> AnswerTranslationSuggestOut:
+    enforce_rate_limit(request, settings, scope="answer_suggest", subject=principal.user_id)
     service = IntakeService(storage=storage, settings=settings, translator=translator)
     translated = service.suggest_answer_translation(
         db,

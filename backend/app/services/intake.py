@@ -31,7 +31,12 @@ from app.models.entities import (
 )
 from app.services.audit import AuditService
 from app.services.storage import ObjectStorage, compute_sha256
-from app.services.translation import LocalClinicalTranslationService, TranslationProvider
+from app.services.translation import (
+    SUPPORTED_ANSWER_LANGUAGES,
+    LocalClinicalTranslationService,
+    TranslationProvider,
+    validate_single_answer_term,
+)
 
 DEFAULT_REQUIRED_COLUMNS: tuple[str, ...] = ("patient_id", "age", "visit_date")
 
@@ -322,11 +327,13 @@ class IntakeService:
                 f"File exceeds maximum allowed size of {self.settings.max_upload_bytes} bytes"
             )
 
-        # Idempotent retry guard (Test Plan LB-01 / S1-RT-03): if same key already succeeded, return existing dataset
+        # Idempotent retry guard (Test Plan LB-01 / S1-RT-03): strictly scoped to uploading owner (prevents cross-coordinator IDOR)
         clean_idem = idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
         if clean_idem:
             existing_idem = db.scalar(select(Dataset).where(Dataset.idempotency_key == clean_idem))
             if existing_idem is not None:
+                if existing_idem.uploaded_by != principal.user_id and principal.role != UserRole.ADMIN:
+                    raise OverwriteRejectedError("Idempotency-Key has already been used by another upload")
                 return existing_idem
 
         safe_name = sanitize_filename(file_name)
@@ -480,6 +487,10 @@ class IntakeService:
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
         self.assert_coordinator_owner(principal, ds)
+        if ds.status != DatasetStatus.CHECKED.value:
+            raise StateConflictError(
+                f"Local terms can only be modified while dataset is Checked (current: '{ds.status}')"
+            )
 
         clean_term = (term or "").strip()
         if not clean_term:
@@ -537,6 +548,10 @@ class IntakeService:
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
         self.assert_coordinator_owner(principal, ds)
+        if ds.status != DatasetStatus.CHECKED.value:
+            raise StateConflictError(
+                f"Local terms can only be imported while dataset is Checked (current: '{ds.status}')"
+            )
         try:
             reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
         except Exception as exc:
@@ -664,6 +679,13 @@ class IntakeService:
             field_def.accepted_translation = clean_tr
             field_def.translation_accepted = True
         if translation_accepted is not None:
+            if translation_accepted and not field_def.accepted_translation:
+                if field_def.suggested_translation:
+                    field_def.accepted_translation = field_def.suggested_translation
+                else:
+                    raise DomainValidationError(
+                        "Cannot mark translation_accepted=True without accepted_translation or suggested_translation"
+                    )
             field_def.translation_accepted = translation_accepted
         if cohort_filter_enabled is not None:
             if field_def.is_identifier and cohort_filter_enabled:
@@ -683,6 +705,23 @@ class IntakeService:
         db.refresh(field_def)
         return field_def
 
+    def _non_identifier_cell_values(self, ds: Dataset) -> set[str]:
+        """Read vaulted CSV read-only and return trimmed cell values from non-identifier columns only (PP-5)."""
+        if not ds.origin_object_id or not self.storage.exists(ds.origin_object_id):
+            return set()
+        id_cols = {f.field_name for f in ds.fields if f.is_identifier}
+        raw_text = self.storage.get(ds.origin_object_id).decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(raw_text))
+        values: set[str] = set()
+        for row in reader:
+            for col, cell in row.items():
+                if not col or col in id_cols:
+                    continue
+                val = (cell or "").strip()
+                if val:
+                    values.add(val)
+        return values
+
     def save_answer_translations(
         self,
         db: Session,
@@ -699,6 +738,9 @@ class IntakeService:
                 f"Answer translations can only be saved while dataset is Checked (current: '{ds.status}')"
             )
 
+        field_map = {f.field_name: f for f in ds.fields}
+        allowed_langs = SUPPORTED_ANSWER_LANGUAGES | {"en"}
+
         previous = json.loads(ds.answer_translations_json or "[]")
         prev_confirmed = {
             entry.get("value")
@@ -713,17 +755,36 @@ class IntakeService:
             if not val or val in seen:
                 continue
             seen.add(val)
-            cols = {
-                str(k).strip(): int(v)
-                for k, v in (raw.get("columns") or {}).items()
-                if str(k).strip() and int(v) >= 0
-            }
+            raw_cols = raw.get("columns") or {}
+            cols: dict[str, int] = {}
+            for k, v in raw_cols.items():
+                col_name = str(k).strip()
+                if not col_name:
+                    continue
+                fdef = field_map.get(col_name)
+                if fdef is None:
+                    raise DomainValidationError(f"Column '{col_name}' does not exist in dataset '{dataset_id}'")
+                if fdef.is_identifier:
+                    raise DomainValidationError(
+                        f"Answer translations cannot target identifier column '{col_name}'"
+                    )
+                cnt = int(v)
+                if cnt >= 0:
+                    cols[col_name] = cnt
+
+            lang = raw.get("language")
+            clean_lang: str | None = None
+            if lang is not None and str(lang).strip():
+                clean_lang = str(lang).strip().lower()
+                if clean_lang not in allowed_langs:
+                    raise DomainValidationError(f"Unsupported translation language '{lang}'")
+
             cleaned.append(
                 {
                     "value": val,
                     "columns": cols,
                     "total": int(raw.get("total") or sum(cols.values())),
-                    "language": raw.get("language") or None,
+                    "language": clean_lang,
                     "suggestion": raw.get("suggestion") or None,
                     "suggested_by": raw.get("suggested_by") or None,
                     "online_text": raw.get("online_text"),
@@ -771,8 +832,15 @@ class IntakeService:
             )
 
         try:
-            translated = self.translator.suggest_answer(value, language)
+            clean_val, clean_lang = validate_single_answer_term(value, language)
+            allowed_values = self._non_identifier_cell_values(ds)
+            if clean_val not in allowed_values:
+                raise DomainValidationError(
+                    "Only answer values from non-identifier columns in this dataset may be sent to the online translator"
+                )
+            translated = self.translator.suggest_answer(clean_val, clean_lang)
         except Exception as exc:
+            # Never persist rejected/unvalidated input text into the append-only audit log (prevents PII leakage)
             AuditService.record(
                 db,
                 action="online_translation_requested",
@@ -782,7 +850,11 @@ class IntakeService:
                 resource_id=ds.dataset_id,
                 file_name=ds.file_name,
                 outcome="failed",
-                details={"value": (value or "").strip()[:80], "language": (language or "").strip().lower(), "error": str(exc)},
+                details={
+                    "value_length": len((value or "").strip()),
+                    "language": (language or "").strip().lower(),
+                    "error": str(exc),
+                },
                 commit=True,
             )
             raise
@@ -795,7 +867,7 @@ class IntakeService:
             resource_type="dataset",
             resource_id=ds.dataset_id,
             file_name=ds.file_name,
-            details={"value": value.strip(), "language": language.strip().lower(), "translated_text": translated},
+            details={"value": clean_val, "language": clean_lang, "translated_text": translated},
             commit=True,
         )
         return translated

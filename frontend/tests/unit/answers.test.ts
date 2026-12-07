@@ -29,6 +29,14 @@ test('detects yes/no columns that are not in the dictionary and guesses the lang
   assert.equal(lookUp(' NDIYO ')?.answer, 'Yes')
 })
 
+test('detects Amharic yes/no answers in the built-in dictionary', () => {
+  const found = findAnswers('patient_id,on_art\nA,አዎ\nB,አይ\nC,አላውቅም\n')
+  assert.equal(found.find(item => item.value === 'አዎ')?.suggestion, 'Yes')
+  assert.equal(found.find(item => item.value === 'አይ')?.suggestion, 'No')
+  assert.equal(found.find(item => item.value === 'አላውቅም')?.suggestion, 'Unknown')
+  assert.equal(found[0]?.language, 'am')
+})
+
 test('reads the translator reply, including the real MyMemory reply for जी हाँ', () => {
   assert.equal(decodeCodes('Hell yeah.&#10;'), 'Hell yeah.')
   assert.equal(readEnglish('Hell yeah.'), 'Yes')

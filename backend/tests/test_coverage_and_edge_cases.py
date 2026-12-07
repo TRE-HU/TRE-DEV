@@ -317,7 +317,15 @@ def test_governance_edge_cases_hash_deid_and_auth_endpoints(test_env, tokens):
     assert c.get("/api/openapi.json").status_code == 200
     assert c.get("/api/docs").status_code == 200
 
-    prod_app = create_app(settings=Settings(environment="prod"), seed_on_startup=False)
+    prod_app = create_app(
+        settings=Settings(
+            environment="prod",
+            auth_mode="oidc_jwks",
+            jwt_secret="prod-only-verified-32-byte-secret-key!",
+            cors_origins="https://tre.example.org",
+        ),
+        seed_on_startup=False,
+    )
     prod_client = TestClient(prod_app)
     assert prod_client.get("/api/docs").status_code == 404
     assert prod_client.get("/api/openapi.json").status_code == 404

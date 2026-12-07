@@ -1,7 +1,7 @@
 import { invalidResponse } from './client'
 import { record } from './decoders'
 import type { Answer, AnswerTranslation } from './answers'
-import { ApiError, type Access, type Dataset, type Field, type Project, type Readiness, type Request, type User } from './types'
+import { ApiError, type Access, type Dataset, type DiscoveryDataset, type Field, type Project, type Readiness, type Request, type User } from './types'
 import type { Intake, Review } from './workflows'
 
 export function object(value: unknown) {
@@ -59,6 +59,20 @@ export function disclosure(value: unknown): Omit<Dataset, 'accessStatus'> {
   return { datasetId: string(item.dataset_id), title: string(item.title), description: string(item.description),
     sourceInstitution: optionalString(item.site), readiness: readiness(item.status), createdAt: string(item.created_at),
     fileType: extension?.toUpperCase() }
+}
+export function discoveryDetail(value: unknown): DiscoveryDataset {
+  const item = object(value)
+  const base = disclosure(item)
+  const dictionary = Array.isArray(item.fields)
+    ? items(item.fields, dictionaryField).filter(field => !field.isIdentifier)
+    : undefined
+  const localTerms = Array.isArray(item.local_terms)
+    ? items(item.local_terms, entry => {
+      const term = object(entry)
+      return { term: string(term.term), definition: string(term.definition) }
+    })
+    : undefined
+  return { ...base, dictionary, localTerms }
 }
 export function accessRequest(value: unknown): Request {
   const item = object(value)
