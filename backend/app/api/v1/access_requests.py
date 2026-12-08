@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_notification_service
 from app.core.database import get_db
 from app.core.security import AuthenticatedPrincipal
-from app.models.entities import AccessRequest, AuditRecord, User
+from app.models.entities import AccessRequest, AuditRecord, Dataset, Project, User
 from app.schemas.governance import (
     AccessRequestCreate,
     AccessRequestOut,
@@ -34,6 +34,14 @@ def _serialize_access_requests(db: Session, reqs: list[AccessRequest]) -> list[A
         u.user_id: u
         for u in db.scalars(select(User).where(User.user_id.in_(user_ids))).all()
     }
+    projects = {
+        p.project_id: p
+        for p in db.scalars(select(Project).where(Project.project_id.in_({r.project_id for r in reqs}))).all()
+    }
+    datasets = {
+        d.dataset_id: d
+        for d in db.scalars(select(Dataset).where(Dataset.dataset_id.in_({r.dataset_id for r in reqs}))).all()
+    }
     req_ids = [r.request_id for r in reqs]
     decision_refs: dict[str, str] = {}
     audit_rows = db.scalars(
@@ -56,6 +64,10 @@ def _serialize_access_requests(db: Session, reqs: list[AccessRequest]) -> list[A
         if user is not None:
             item.requester_name = user.name
             item.requester_institution = user.organization or user.site or None
+        project = projects.get(r.project_id)
+        dataset = datasets.get(r.dataset_id)
+        item.project_title = project.title if project is not None else None
+        item.dataset_title = dataset.title if dataset is not None else None
         item.decision_audit_reference = decision_refs.get(r.request_id)
         out.append(item)
     return out
@@ -106,6 +118,17 @@ def review_queue(
 ) -> list[AccessRequestOut]:
     svc = GovernanceService(notifications=notifs)
     return _serialize_access_requests(db, svc.list_review_queue(db, principal))
+
+
+@router.get("/{request_id}", response_model=AccessRequestOut, summary="Get one Data Access Request")
+def get_access_request(
+    request_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    notifs: AsyncNotificationService = Depends(get_notification_service),
+) -> AccessRequestOut:
+    svc = GovernanceService(notifications=notifs)
+    return _serialize_one(db, svc.get_access_request(db, principal, request_id))
 
 
 @router.post("/{request_id}/start-review", response_model=AccessRequestOut, summary="Custodian claims DAR (InReview)")

@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -308,6 +309,8 @@ class AccessRequest(Base):
     status: Mapped[str] = mapped_column(
         String(32), default=AccessRequestStatus.SUBMITTED.value, nullable=False, index=True
     )
+    # What the researcher asked for at submission (UC-6); download_allowed is what the custodian granted (UC-7)
+    download_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default=false())
     download_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     reviewed_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.user_id"), nullable=True)
     decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

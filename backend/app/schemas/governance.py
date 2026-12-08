@@ -56,13 +56,16 @@ class AccessRequestOut(BaseModel):
 
     request_id: str
     project_id: str
+    project_title: str | None = None
     dataset_id: str
+    dataset_title: str | None = None
     requester_id: str
     requester_name: str | None = None
     requester_institution: str | None = None
     purpose: str
     benefit: str
     status: str
+    download_requested: bool = False
     download_allowed: bool
     reviewed_by: str | None = None
     decision_reason: str | None = None
