@@ -78,6 +78,42 @@ def test_s2_ut_05_blocking_deid_error_sets_process_failed(test_env, tokens):
         db.close()
 
 
+def test_failed_reprocess_keeps_last_good_analysis_copy(test_env, tokens):
+    """A failed re-process of an AnalysisReady dataset restores the previous analysis copy instead of ProcessFailed."""
+    c = test_env["client"]
+    up = c.post(
+        "/api/v1/datasets/upload",
+        headers=tokens["coordinator"],
+        data={"title": "Reprocess Failure Test"},
+        files={"file": ("raw.csv", KISUMU_RAW_CSV, "text/csv")},
+    )
+    ds_id = up.json()["dataset_id"]
+    first = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={})
+    assert first.status_code == 200
+    good_object_id = first.json()["analysis_object_id"]
+    assert good_object_id
+
+    db = test_env["session_factory"]()
+    try:
+        from app.core.security import AuthenticatedPrincipal
+        from app.models.entities import AuditRecord, Dataset, UserRole
+
+        svc = ProcessingService(storage=test_env["storage"])
+        coord = AuthenticatedPrincipal("user-kamau", "amina.kamau@hospital.ke", "Kamau", UserRole.COORDINATOR)
+        with pytest.raises(DomainValidationError):
+            svc.process_and_deidentify(db, coord, ds_id, force_blocking_error=True)
+
+        db.expire_all()
+        ds = db.get(Dataset, ds_id)
+        assert ds is not None
+        assert ds.status == DatasetStatus.ANALYSIS_READY.value
+        assert ds.analysis_object_id == good_object_id
+        failed = db.query(AuditRecord).filter_by(resource_id=ds_id, action="processFailed").all()
+        assert failed and '"restored_previous_analysis": true' in (failed[-1].details_json or "")
+    finally:
+        db.close()
+
+
 # -------------------- S2 INTEGRATION, SECURITY & PENETRATION --------------------
 
 

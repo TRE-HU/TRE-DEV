@@ -259,7 +259,11 @@ class ProcessingService:
         identifier_mode: str = "drop",
         force_blocking_error: bool = False,
     ) -> Dataset:
-        """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId."""
+        """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId.
+
+        Re-processing an AnalysisReady dataset that fails restores the previous analysis copy and
+        stays AnalysisReady, so approved researchers keep access to the last good version.
+        """
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         identifier_mode = validate_identifier_mode(identifier_mode)
 
@@ -283,6 +287,11 @@ class ProcessingService:
             raise DomainValidationError(
                 f"Processing blocked: unresolved local term(s) require definitions: {', '.join(unresolved_terms)}"
             )
+
+        # Remember the last good analysis copy so a failed re-process can restore it (gap 6)
+        previous_status = ds.status
+        previous_analysis_object_id = ds.analysis_object_id
+        previous_analysis_sha256 = ds.analysis_sha256
 
         # Transition to Processing
         ds.status = DatasetStatus.PROCESSING.value
@@ -384,9 +393,23 @@ class ProcessingService:
             db.refresh(ds)
             return ds
         except Exception as exc:
-            ds.status = DatasetStatus.PROCESS_FAILED.value
-            ds.analysis_object_id = None
-            ds.analysis_sha256 = None
+            # Discard any partial changes from this attempt (e.g. derived FieldDefinitions)
+            db.rollback()
+            ds = db.get(Dataset, dataset_id)
+            assert ds is not None
+            restored = (
+                previous_status == DatasetStatus.ANALYSIS_READY.value
+                and previous_analysis_object_id is not None
+            )
+            if restored:
+                # A re-process of an AnalysisReady dataset failed: keep serving the last good copy
+                ds.status = DatasetStatus.ANALYSIS_READY.value
+                ds.analysis_object_id = previous_analysis_object_id
+                ds.analysis_sha256 = previous_analysis_sha256
+            else:
+                ds.status = DatasetStatus.PROCESS_FAILED.value
+                ds.analysis_object_id = None
+                ds.analysis_sha256 = None
             AuditService.record(
                 db,
                 action="processFailed",
@@ -396,7 +419,11 @@ class ProcessingService:
                 resource_id=ds.dataset_id,
                 file_name=ds.file_name,
                 outcome="failed",
-                details={"error": str(exc)},
+                details={
+                    "error": str(exc),
+                    "restored_previous_analysis": restored,
+                    "status_after_failure": ds.status,
+                },
             )
             db.commit()
             if isinstance(exc, DomainValidationError):
