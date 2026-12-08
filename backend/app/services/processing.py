@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import re
@@ -95,24 +94,34 @@ def phq9_severity(total: int) -> str:
     return "Severe"
 
 
+SUPPORTED_IDENTIFIER_MODES: set[str] = {"drop"}
+
+
+def validate_identifier_mode(mode: str | None) -> str:
+    """Only 'drop' is supported. Hashing was removed: a salted hash of a phone number or CCC
+    number can be reversed by hashing every possible value, so identifier columns are always dropped."""
+    norm = (mode or "drop").strip().lower()
+    if norm not in SUPPORTED_IDENTIFIER_MODES:
+        raise DomainValidationError(
+            f"Unsupported de-identification mode '{mode}'. Identifier columns are always dropped (mode 'drop')."
+        )
+    return norm
+
+
 def transform_column_values(
     values: list[str],
     *,
     is_identifier: bool,
     mode: str = "drop",
-    salt: str = "ghtre-deid",
 ) -> list[str] | None:
-    """Unit-testable UC-4 de-identification transform (S2-UT-03 / S2-UT-04)."""
+    """Unit-testable UC-4 de-identification transform (S2-UT-03 / S2-UT-04).
+
+    Non-identifier values pass through unchanged; identifier columns are dropped (returns None).
+    """
+    validate_identifier_mode(mode)
     if not is_identifier:
         return list(values)
-    if mode == "drop":
-        return None
-    if mode == "hash":
-        return [
-            hashlib.sha256(f"{salt}:{v}".encode("utf-8")).hexdigest()[:16] if v else ""
-            for v in values
-        ]
-    raise DomainValidationError(f"Unsupported de-identification mode: {mode}")
+    return None
 
 
 def _build_answer_override_map(
@@ -144,9 +153,12 @@ def deidentify_csv_bytes(
     *,
     identifier_mode: str = "drop",
     answer_translations: list[dict[str, Any]] | None = None,
-    salt: str = "ghtre-deid",
 ) -> tuple[bytes, list[str], int]:
-    """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count)."""
+    """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count).
+
+    Every column marked is_identifier is dropped from the output.
+    """
+    validate_identifier_mode(identifier_mode)
     text = raw_bytes.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
@@ -158,7 +170,7 @@ def deidentify_csv_bytes(
 
     kept_headers: list[str] = []
     for col in reader.fieldnames:
-        if col in identifier_cols and identifier_mode == "drop":
+        if col in identifier_cols:
             continue
         kept_headers.append(col)
 
@@ -183,25 +195,21 @@ def deidentify_csv_bytes(
         out_row: dict[str, str] = {}
         for col in kept_headers:
             raw_val = row.get(col, "")
-            if col in identifier_cols:
-                hashed = transform_column_values([raw_val], is_identifier=True, mode="hash", salt=salt)
-                out_row[col] = hashed[0] if hashed else ""
+            trimmed = (raw_val or "").strip()
+            override = answer_overrides.get((col, trimmed))
+            if override == "Yes":
+                out_row[col] = "Yes"
+            elif override == "No":
+                out_row[col] = "No"
+            elif override == "Unknown":
+                out_row[col] = ""
+            elif override == "Keep":
+                out_row[col] = trimmed
             else:
-                trimmed = (raw_val or "").strip()
-                override = answer_overrides.get((col, trimmed))
-                if override == "Yes":
-                    out_row[col] = "Yes"
-                elif override == "No":
-                    out_row[col] = "No"
-                elif override == "Unknown":
-                    out_row[col] = ""
-                elif override == "Keep":
-                    out_row[col] = trimmed
-                else:
-                    dtype = def_map[col].data_type if col in def_map else "string"
-                    out_row[col] = _csv_safe_cell(normalize_cell(col, raw_val, dtype))
-                if override in {"Yes", "No", "Unknown", "Keep"}:
-                    out_row[col] = _csv_safe_cell(out_row[col])
+                dtype = def_map[col].data_type if col in def_map else "string"
+                out_row[col] = _csv_safe_cell(normalize_cell(col, raw_val, dtype))
+            if override in {"Yes", "No", "Unknown", "Keep"}:
+                out_row[col] = _csv_safe_cell(out_row[col])
 
         if has_vl:
             raw_vl = (row.get("viral_load_copies_ml") or "").strip()
@@ -251,8 +259,13 @@ class ProcessingService:
         identifier_mode: str = "drop",
         force_blocking_error: bool = False,
     ) -> Dataset:
-        """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId."""
+        """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId.
+
+        Re-processing an AnalysisReady dataset that fails restores the previous analysis copy and
+        stays AnalysisReady, so approved researchers keep access to the last good version.
+        """
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        identifier_mode = validate_identifier_mode(identifier_mode)
 
         ds = db.get(Dataset, dataset_id)
         if ds is None:
@@ -275,6 +288,11 @@ class ProcessingService:
                 f"Processing blocked: unresolved local term(s) require definitions: {', '.join(unresolved_terms)}"
             )
 
+        # Remember the last good analysis copy so a failed re-process can restore it (gap 6)
+        previous_status = ds.status
+        previous_analysis_object_id = ds.analysis_object_id
+        previous_analysis_sha256 = ds.analysis_sha256
+
         # Transition to Processing
         ds.status = DatasetStatus.PROCESSING.value
         db.flush()
@@ -294,7 +312,6 @@ class ProcessingService:
                 list(ds.fields),
                 identifier_mode=identifier_mode,
                 answer_translations=confirmed_translations,
-                salt=self.settings.deid_hash_salt,
             )
 
             # Write brand-new analysis object via Soft WORM put_new; originObjectId is never touched
@@ -376,9 +393,23 @@ class ProcessingService:
             db.refresh(ds)
             return ds
         except Exception as exc:
-            ds.status = DatasetStatus.PROCESS_FAILED.value
-            ds.analysis_object_id = None
-            ds.analysis_sha256 = None
+            # Discard any partial changes from this attempt (e.g. derived FieldDefinitions)
+            db.rollback()
+            ds = db.get(Dataset, dataset_id)
+            assert ds is not None
+            restored = (
+                previous_status == DatasetStatus.ANALYSIS_READY.value
+                and previous_analysis_object_id is not None
+            )
+            if restored:
+                # A re-process of an AnalysisReady dataset failed: keep serving the last good copy
+                ds.status = DatasetStatus.ANALYSIS_READY.value
+                ds.analysis_object_id = previous_analysis_object_id
+                ds.analysis_sha256 = previous_analysis_sha256
+            else:
+                ds.status = DatasetStatus.PROCESS_FAILED.value
+                ds.analysis_object_id = None
+                ds.analysis_sha256 = None
             AuditService.record(
                 db,
                 action="processFailed",
@@ -388,7 +419,11 @@ class ProcessingService:
                 resource_id=ds.dataset_id,
                 file_name=ds.file_name,
                 outcome="failed",
-                details={"error": str(exc)},
+                details={
+                    "error": str(exc),
+                    "restored_previous_analysis": restored,
+                    "status_after_failure": ds.status,
+                },
             )
             db.commit()
             if isinstance(exc, DomainValidationError):

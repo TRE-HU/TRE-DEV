@@ -31,6 +31,8 @@ class FieldDefinitionUpdate(BaseModel):
     accepted_translation: str | None = None
     translation_accepted: bool | None = None
     cohort_filter_enabled: bool | None = None
+    # Required (10+ characters) when is_identifier changes from true to false; stored in the audit log
+    reason: str | None = None
 
 
 class LocalTermCreate(BaseModel):
@@ -113,6 +115,7 @@ class DatasetDetailOut(DatasetSummaryOut):
 
 
 class ProcessDatasetRequest(BaseModel):
+    # Only "drop" is accepted; identifier columns are always removed (hash mode was removed).
     identifier_mode: str = "drop"
     # Note: client-supplied object IDs are intentionally ignored by the server (A08 integrity)
 
