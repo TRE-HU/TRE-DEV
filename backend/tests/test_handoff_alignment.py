@@ -29,6 +29,7 @@ from app.models.entities import (
     UserRole,
 )
 from app.services.storage import InMemoryWormStorage
+from tests.conftest import prepare_dataset
 
 DATE_CSV = (
     b"patient_id,ccc_number,age,visit_date,score\n"
@@ -51,6 +52,7 @@ def _setup_approved_dataset(test_env, tokens):
     assert up.status_code == 201, up.text
     ds_id = up.json()["dataset_id"]
 
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     proc = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"])
     assert proc.status_code == 200, proc.text
 
@@ -562,7 +564,8 @@ def test_server_side_disclosure_coordinator_ownership_and_project_dictionary(tes
         headers=tokens["coordinator"],
         json={"suggested_translation": "Draft Age"},
     )
-    c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"])
+    prepare_dataset(c, tokens["coordinator"], ds_id)
+    assert c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"]).status_code == 200
 
     dict_resp = c.get(f"/api/v1/projects/{proj_id}/datasets/{ds_id}/dictionary", headers=tokens["researcher"])
     assert dict_resp.status_code == 200

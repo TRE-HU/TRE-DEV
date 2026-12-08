@@ -288,6 +288,12 @@ class ProcessingService:
                 f"Processing blocked: unresolved local term(s) require definitions: {', '.join(unresolved_terms)}"
             )
 
+        # UC-5 gate: the coordinator prepares the dictionary before processing (screen S-06 order)
+        if not ds.is_prepared:
+            raise StateConflictError(
+                "Prepare the dataset before processing: call POST /datasets/{id}/prepare first (UC-5)"
+            )
+
         # Remember the last good analysis copy so a failed re-process can restore it (gap 6)
         previous_status = ds.status
         previous_analysis_object_id = ds.analysis_object_id
@@ -436,8 +442,12 @@ class ProcessingService:
         principal: AuthenticatedPrincipal,
         dataset_id: str,
     ) -> dict[str, Any]:
-        """UC-5 Prepare analysis dataset: verifies all flagged LocalTerms & translations, returns FAIR dictionary."""
-        require_roles(principal, {UserRole.COORDINATOR, UserRole.RESEARCHER, UserRole.ADMIN})
+        """UC-5 Prepare analysis dataset: verifies all flagged LocalTerms & translations, returns FAIR dictionary.
+
+        Done by the dataset's coordinator (or an admin) before processing; processing requires it.
+        Researchers read the prepared dictionary through their approved project instead.
+        """
+        require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
 
         ds = db.get(Dataset, dataset_id)
         if ds is None:

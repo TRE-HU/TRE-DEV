@@ -9,7 +9,7 @@ from app.models.entities import AccessRequestStatus, DatasetStatus
 from app.services.governance import evaluate_review_decision, validate_access_request_input
 from app.services.intake import validate_local_term
 from app.services.processing import ProcessingService, transform_column_values
-from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_LOCAL_TERMS_CSV, KISUMU_RAW_CSV
+from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_LOCAL_TERMS_CSV, KISUMU_RAW_CSV, prepare_dataset
 
 
 # -------------------- S2 UNIT (WHITE BOX) --------------------
@@ -59,6 +59,7 @@ def test_s2_ut_05_blocking_deid_error_sets_process_failed(test_env, tokens):
         files={"file": ("raw.csv", KISUMU_RAW_CSV, "text/csv")},
     )
     ds_id = up.json()["dataset_id"]
+    prepare_dataset(c, tokens["coordinator"], ds_id)
 
     db = test_env["session_factory"]()
     try:
@@ -88,6 +89,7 @@ def test_failed_reprocess_keeps_last_good_analysis_copy(test_env, tokens):
         files={"file": ("raw.csv", KISUMU_RAW_CSV, "text/csv")},
     )
     ds_id = up.json()["dataset_id"]
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     first = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={})
     assert first.status_code == 200
     good_object_id = first.json()["analysis_object_id"]
@@ -184,6 +186,11 @@ def test_s2_full_context_process_prepare_and_dar_governance(test_env, tokens):
     sex_field = next(f for f in res_view_ds["fields"] if f["field_name"] == "sex")
     assert sex_field["suggested_translation"] is None
 
+    # S2-IT-05: Prepare succeeds once local terms are resolved (UC-5 comes before processing)
+    prep_ok = c.post(f"/api/v1/datasets/{ds_id}/prepare", headers=tokens["coordinator"])
+    assert prep_ok.status_code == 200
+    assert prep_ok.json()["is_prepared"] is True
+
     # S2-IT-01 & S2-IT-04 & S2-SEC-02: Process/de-identify (tampered client origin id ignored!)
     proc = c.post(
         f"/api/v1/datasets/{ds_id}/process",
@@ -207,11 +214,6 @@ def test_s2_full_context_process_prepare_and_dar_governance(test_env, tokens):
     assert "phq9_total" in analysis_csv.splitlines()[0]
     assert "phq9_severity" in analysis_csv.splitlines()[0]
     assert "Mwanamke" not in analysis_csv and "Ndiyo" not in analysis_csv
-
-    # S2-IT-05: Prepare succeeds once local terms are resolved
-    prep_ok = c.post(f"/api/v1/datasets/{ds_id}/prepare", headers=tokens["coordinator"])
-    assert prep_ok.status_code == 200
-    assert prep_ok.json()["is_prepared"] is True
 
     # TRE-09: Kang creates a Project
     proj = c.post(

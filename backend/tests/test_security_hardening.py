@@ -20,7 +20,7 @@ from app.models.entities import User, UserRole
 from app.services.analysis import FilterClause, apply_row_filters
 from app.services.processing import deidentify_csv_bytes
 from app.services.storage import InMemoryWormStorage
-from tests.conftest import KISUMU_BAD_SHAPE_CSV, KISUMU_RAW_CSV, auth_headers
+from tests.conftest import KISUMU_BAD_SHAPE_CSV, KISUMU_RAW_CSV, auth_headers, prepare_dataset
 
 
 def test_cross_coordinator_idempotency_key_blocked(test_env, tokens):
@@ -82,6 +82,7 @@ def test_min_cohort_size_enforced_on_outbound_airlock_view_and_direct_download(t
         data={"title": "Small Cohort Study"},
     )
     ds_id = up.json()["dataset_id"]
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     assert c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={}).status_code == 200
 
     # Set min_cohort_size=3 (dataset has 5 rows, so full download passes, but a 2-row filtered view must suppress)
@@ -340,6 +341,7 @@ def test_local_term_state_guards_and_process_blocks_unresolved_terms(test_env, t
         ).status_code
         == 201
     )
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     assert c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={}).status_code == 200
     assert (
         c.post(

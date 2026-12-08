@@ -21,7 +21,7 @@ from app.services.translation import (
     normalize_translation_text,
     validate_single_answer_term,
 )
-from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_LOCAL_TERMS_CSV, KISUMU_RAW_CSV, auth_headers
+from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_LOCAL_TERMS_CSV, KISUMU_RAW_CSV, auth_headers, prepare_dataset
 
 DELHI_CSV = (
     "patient_id,age,visit_date,sex,viral_load_copies_ml,cd4_count,on_art,ltfu_flag\n"
@@ -249,6 +249,7 @@ def test_answer_translations_end_to_end_proxy_audit_and_processing(test_env, tok
     assert res_detail.json()["answer_translations"] == []
 
     # 3. Process dataset -> confirmed answers applied per column before built-in normalization
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     proc = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={"identifier_mode": "drop"})
     assert proc.status_code == 200, proc.text
     analysis_obj_id = proc.json()["analysis_object_id"]
@@ -464,6 +465,7 @@ def test_translation_privacy_boundaries_type_upgrade_and_dictionary_redaction(te
     )
     assert save_ok.status_code == 200
 
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     proc = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={"identifier_mode": "drop"})
     assert proc.status_code == 200, proc.text
     fields_by_name = {f["field_name"]: f for f in proc.json()["fields"]}

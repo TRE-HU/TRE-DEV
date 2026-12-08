@@ -123,6 +123,13 @@ def auth_headers(client: TestClient, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def prepare_dataset(client: TestClient, headers: dict[str, str], dataset_id: str) -> None:
+    """UC-5: the coordinator prepares the dictionary; processing requires it (screen S-06 order)."""
+    resp = client.post(f"/api/v1/datasets/{dataset_id}/prepare", headers=headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["is_prepared"] is True
+
+
 @pytest.fixture()
 def tokens(test_env):
     c = test_env["client"]

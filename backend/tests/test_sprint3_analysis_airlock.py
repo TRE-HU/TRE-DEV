@@ -9,7 +9,7 @@ from app.models.entities import AccessRequest, AccessRequestStatus
 from app.services.airlock import check_download_gate
 from app.services.analysis import FilterClause, apply_row_filters, validate_chart_type
 from app.services.audit import AuditService
-from tests.conftest import KISUMU_RAW_CSV
+from tests.conftest import KISUMU_RAW_CSV, prepare_dataset
 
 
 def _setup_ready_approved_workspace(client, tokens, *, download_allowed: bool = True):
@@ -20,6 +20,7 @@ def _setup_ready_approved_workspace(client, tokens, *, download_allowed: bool = 
         files={"file": ("kisumu.csv", KISUMU_RAW_CSV, "text/csv")},
     )
     ds_id = up.json()["dataset_id"]
+    prepare_dataset(client, tokens["coordinator"], ds_id)
     proc = client.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"])
     assert proc.status_code == 200
     proj = client.post("/api/v1/projects", headers=tokens["researcher"], json={"title": "Kang Workspace"})

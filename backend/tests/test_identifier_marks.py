@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from app.models.entities import AuditRecord
-from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_RAW_CSV
+from tests.conftest import KISUMU_DICTIONARY_CSV, KISUMU_RAW_CSV, prepare_dataset
 from tests.test_sprint3_analysis_airlock import _setup_ready_approved_workspace
 
 
@@ -101,6 +101,12 @@ def test_marking_after_analysis_ready_forces_reprocess_and_blocks_access(test_en
     )
     assert explore.status_code == 409
 
+    # The withdrawal also clears "prepared", so the coordinator prepares again, then re-processes
+    assert detail["is_prepared"] is False
+    reproc_unprepared = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={})
+    assert reproc_unprepared.status_code == 409
+    prepare_dataset(c, tokens["coordinator"], ds_id)
+
     # Re-processing drops the newly marked column and restores access
     reproc = c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={})
     assert reproc.status_code == 200
@@ -134,6 +140,7 @@ def test_dictionary_import_cannot_unmark_identifiers(test_env, tokens):
 def test_dictionary_import_marking_after_analysis_ready_forces_reprocess(test_env, tokens):
     c = test_env["client"]
     ds_id = _upload_checked(c, tokens)
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     assert c.post(f"/api/v1/datasets/{ds_id}/process", headers=tokens["coordinator"], json={}).status_code == 200
 
     # Same marks as upload: no withdrawal

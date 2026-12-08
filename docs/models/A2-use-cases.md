@@ -52,3 +52,5 @@ flowchart LR
 PlantUML source: `A2-use-cases.puml`.
 
 Three human actors and three system actors. **«include»:** UC-1 → UC-2 (check always runs). **«extend»:** UC-3 → UC-1 (local term only when present). Ten use cases (within 6–10), each tagged with a PP-ID.
+
+**Implementation note (December 2026):** In the built system, UC-5 Prepare analysis dataset is done by the clinical coordinator, with the translation service, before processing (screen S-06). The backend enforces this: only the dataset's coordinator or an admin can prepare, and processing requires a prepared dictionary. The diagram above still shows the researcher as UC-5's actor.

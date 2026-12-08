@@ -27,7 +27,7 @@ from app.services.notifications import AsyncNotificationService
 from app.services.processing import normalize_date, phq9_severity
 from app.services.storage import InMemoryWormStorage, LocalWormStorage, S3WormStorage, build_storage
 from app.services.translation import LocalClinicalTranslationService
-from tests.conftest import KISUMU_RAW_CSV
+from tests.conftest import KISUMU_RAW_CSV, prepare_dataset
 from tests.test_sprint3_analysis_airlock import _setup_ready_approved_workspace
 
 
@@ -378,6 +378,7 @@ def test_governance_edge_cases_deid_mode_and_auth_endpoints(test_env, tokens):
     )
     assert proc_hash.status_code == 422
     assert c.get(f"/api/v1/datasets/{ds_id}", headers=tokens["coordinator"]).json()["status"] == "Checked"
+    prepare_dataset(c, tokens["coordinator"], ds_id)
     proc_drop = c.post(
         f"/api/v1/datasets/{ds_id}/process",
         headers=tokens["coordinator"],
