@@ -70,6 +70,8 @@ KNOWN_IDENTIFIER_COLUMNS: set[str] = {
     "mrn",
 }
 
+MIN_UNMARK_REASON_LENGTH = 10
+
 SITE_TERM_PATTERNS: dict[str, set[str]] = {
     "LDL": {"ldl"},
     "TI": {"ti"},
@@ -461,6 +463,59 @@ class IntakeService:
         if principal.role == UserRole.COORDINATOR and ds.uploaded_by != principal.user_id:
             raise ForbiddenError("Coordinators may only manage datasets they uploaded")
 
+    @staticmethod
+    def assert_identifier_marks_editable(ds: Dataset) -> None:
+        """Identifier marks cannot change while de-identification is running."""
+        if ds.status == DatasetStatus.PROCESSING.value:
+            raise StateConflictError(
+                "Identifier marks cannot change while the dataset is being processed; try again when it finishes"
+            )
+
+    @staticmethod
+    def validate_unmark_reason(field_name: str, reason: str | None) -> str:
+        """Unmarking an identifier needs a written reason, which is stored in the audit log."""
+        clean = (reason or "").strip()
+        if len(clean) < MIN_UNMARK_REASON_LENGTH:
+            raise DomainValidationError(
+                f"Unmarking '{field_name}' as an identifier requires a reason of at least "
+                f"{MIN_UNMARK_REASON_LENGTH} characters"
+            )
+        return clean
+
+    def require_reprocess_after_identifier_change(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        ds: Dataset,
+        changed_fields: list[str],
+    ) -> None:
+        """If the analysis copy was made with the old identifier marks, withdraw it.
+
+        The dataset goes back to Checked and its analysis object is cleared, so Explore, charts and
+        downloads stop until the coordinator re-processes with the new marks (PP-5).
+        """
+        if not changed_fields or ds.status != DatasetStatus.ANALYSIS_READY.value:
+            return
+        withdrawn_object_id = ds.analysis_object_id
+        ds.status = DatasetStatus.CHECKED.value
+        ds.analysis_object_id = None
+        ds.analysis_sha256 = None
+        ds.is_prepared = False
+        AuditService.record(
+            db,
+            action="reprocess_required",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="dataset",
+            resource_id=ds.dataset_id,
+            file_name=ds.file_name,
+            details={
+                "reason": "identifier marks changed after processing",
+                "changed_fields": sorted(changed_fields),
+                "withdrawn_analysis_object_id": withdrawn_object_id,
+            },
+        )
+
     def list_coordinator_datasets(
         self,
         db: Session,
@@ -587,18 +642,40 @@ class IntakeService:
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
         ds = self.get_dataset(db, dataset_id)
         self.assert_coordinator_owner(principal, ds)
+        self.assert_identifier_marks_editable(ds)
         try:
-            reader = csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig")))
+            rows = list(csv.DictReader(io.StringIO(csv_bytes.decode("utf-8-sig"))))
         except Exception as exc:
             raise DomainValidationError(f"Invalid dictionary CSV: {exc}") from exc
 
+        def _row_is_identifier(row: dict[str, Any]) -> bool:
+            return str(row.get("is_identifier", "")).strip().lower() in {"true", "1", "yes"}
+
         existing_map = {f.field_name: f for f in ds.fields}
+
+        # A bulk import may mark identifiers but never unmark them; that needs PATCH with a reason
+        would_unmark = sorted(
+            {
+                (row.get("field_name") or "").strip()
+                for row in rows
+                if (row.get("field_name") or "").strip() in existing_map
+                and existing_map[(row.get("field_name") or "").strip()].is_identifier
+                and not _row_is_identifier(row)
+            }
+        )
+        if would_unmark:
+            raise DomainValidationError(
+                "Dictionary import cannot unmark identifier fields: "
+                f"{', '.join(would_unmark)}. Use PATCH /datasets/{{id}}/dictionary/{{field}} with a reason instead."
+            )
+
+        identifier_changes: list[str] = []
         updated: list[FieldDefinition] = []
-        for row in reader:
+        for row in rows:
             fname = (row.get("field_name") or "").strip()
             if not fname:
                 continue
-            is_id = str(row.get("is_identifier", "")).strip().lower() in {"true", "1", "yes"}
+            is_id = _row_is_identifier(row)
             src_label = (row.get("source_label") or "").strip()
             label = (row.get("label") or fname).strip()
             suggestion = self.translator.suggest(src_label, fname) if src_label else None
@@ -608,6 +685,8 @@ class IntakeService:
                 field_def = FieldDefinition(dataset_id=ds.dataset_id, field_name=fname, label=label)
                 db.add(field_def)
                 existing_map[fname] = field_def
+            elif bool(field_def.is_identifier) != is_id:
+                identifier_changes.append(fname)
 
             field_def.label = label
             field_def.source_label = src_label
@@ -629,8 +708,9 @@ class IntakeService:
             actor_role=principal.role.value,
             resource_type="dataset",
             resource_id=ds.dataset_id,
-            details={"field_count": len(updated)},
+            details={"field_count": len(updated), "identifier_changes": sorted(identifier_changes)},
         )
+        self.require_reprocess_after_identifier_change(db, principal, ds, identifier_changes)
         db.commit()
         db.refresh(ds)
         return list(ds.fields)
@@ -648,8 +728,13 @@ class IntakeService:
         accepted_translation: str | None = None,
         translation_accepted: bool | None = None,
         cohort_filter_enabled: bool | None = None,
+        reason: str | None = None,
     ) -> FieldDefinition:
-        """Update FAIR dictionary field metadata, identifier flag, translation acceptance (TRE-08), or cohort visibility."""
+        """Update FAIR dictionary field metadata, identifier flag, translation acceptance (TRE-08), or cohort visibility.
+
+        Unmarking an identifier needs a reason (audited). Changing an identifier mark after the dataset is
+        AnalysisReady withdraws the analysis copy until it is re-processed.
+        """
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN, UserRole.CUSTODIAN})
         ds = self.get_dataset(db, dataset_id)
         self.assert_coordinator_owner(principal, ds)
@@ -661,6 +746,13 @@ class IntakeService:
         )
         if field_def is None:
             raise NotFoundError(f"Field '{field_name}' not found in dataset '{dataset_id}'")
+
+        identifier_changed = is_identifier is not None and bool(field_def.is_identifier) != is_identifier
+        unmark_reason: str | None = None
+        if identifier_changed:
+            self.assert_identifier_marks_editable(ds)
+            if not is_identifier:
+                unmark_reason = self.validate_unmark_reason(field_name, reason)
 
         if label is not None:
             field_def.label = label.strip() or field_def.label
@@ -701,6 +793,18 @@ class IntakeService:
             resource_id=ds.dataset_id,
             details={"field_name": field_name, "is_identifier": field_def.is_identifier},
         )
+        if identifier_changed:
+            AuditService.record(
+                db,
+                action="identifier_marked" if field_def.is_identifier else "identifier_unmarked",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=ds.dataset_id,
+                file_name=ds.file_name,
+                details={"field_name": field_name, "reason": unmark_reason},
+            )
+            self.require_reprocess_after_identifier_change(db, principal, ds, [field_name])
         db.commit()
         db.refresh(field_def)
         return field_def

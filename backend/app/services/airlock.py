@@ -336,8 +336,8 @@ class OutboundAirlockService:
             raise ForbiddenError("Outbound airlock download forbidden: approval missing or revoked")
 
         ds = db.get(Dataset, export_req.dataset_id)
-        if ds is None or not ds.analysis_object_id:
-            raise StateConflictError("Analysis object unavailable")
+        if ds is None or ds.status != DatasetStatus.ANALYSIS_READY.value or not ds.analysis_object_id:
+            raise StateConflictError("Analysis object unavailable: dataset is not AnalysisReady (it may need re-processing)")
 
         # Read strictly from analysis_object_id (NEVER origin_object_id)
         raw_analysis = self.storage.get(ds.analysis_object_id)

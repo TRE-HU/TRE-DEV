@@ -347,6 +347,7 @@ def update_dictionary_field(
         accepted_translation=body.accepted_translation,
         translation_accepted=body.translation_accepted,
         cohort_filter_enabled=body.cohort_filter_enabled,
+        reason=body.reason,
     )
     return FieldDefinitionOut.model_validate(field_def)
 

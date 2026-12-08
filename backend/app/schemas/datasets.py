@@ -31,6 +31,8 @@ class FieldDefinitionUpdate(BaseModel):
     accepted_translation: str | None = None
     translation_accepted: bool | None = None
     cohort_filter_enabled: bool | None = None
+    # Required (10+ characters) when is_identifier changes from true to false; stored in the audit log
+    reason: str | None = None
 
 
 class LocalTermCreate(BaseModel):
