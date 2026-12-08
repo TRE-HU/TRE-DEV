@@ -1,0 +1,190 @@
+.institution-sign-in {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+  grid-template-areas: "story auth";
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #fff;
+  color: #142e3c;
+}
+
+.institution-sign-in .sign-in-mobile-brand { display: none; }
+
+.institution-sign-in .sign-in-story {
+  grid-area: story;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(28px, 4vw, 76px) clamp(32px, 5.2vw, 100px);
+  background: #0d2d3d;
+  color: #fff;
+}
+
+.institution-sign-in .sign-in-brand .brand,
+.institution-sign-in .sign-in-mobile-brand .brand { gap: 11px; font-size: 19px; }
+
+.institution-sign-in .sign-in-brand .brand-mark,
+.institution-sign-in .sign-in-mobile-brand .brand-mark {
+  width: 37px;
+  height: 37px;
+  border-color: #527783;
+  border-radius: 8px;
+  background: #123b49;
+}
+
+.institution-sign-in .sign-in-story-content {
+  width: min(100%, 640px);
+  margin: auto 0;
+  padding-top: clamp(32px, 4vh, 66px);
+}
+
+.institution-sign-in .sign-in-story h2 {
+  margin: 0;
+  font-size: clamp(42px, 4.25vw, 81px);
+  font-weight: 680;
+  line-height: 1.03;
+  letter-spacing: -.05em;
+}
+
+.institution-sign-in .sign-in-story h2 span { color: #8accc8; }
+
+.institution-sign-in .sign-in-story p {
+  max-width: 390px;
+  margin: 20px 0 24px;
+  color: #c2d9e0;
+  font-size: clamp(16px, 1.15vw, 20px);
+  line-height: 1.55;
+}
+
+.institution-sign-in .sign-in-network {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.institution-sign-in .sign-in-capabilities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 23px 0 0;
+  padding: 17px 0 0;
+  border-top: 1px solid #365763;
+  list-style: none;
+}
+
+.institution-sign-in .sign-in-capabilities li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #e4eff1;
+}
+
+.institution-sign-in .sign-in-capabilities svg { flex: none; color: #8accc8; }
+
+.institution-sign-in .sign-in-auth {
+  grid-area: auth;
+  display: grid;
+  place-items: center;
+  padding: clamp(28px, 5vh, 48px) clamp(28px, 4vw, 74px);
+}
+
+.institution-sign-in .sign-in-content { width: min(100%, 440px); }
+
+.institution-sign-in .sign-in-emblem {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 18px;
+  place-items: center;
+  color: #176477;
+  background: #e6f3f1;
+  border: 1px solid #d4eae7;
+  border-radius: 13px;
+}
+
+.institution-sign-in h1 {
+  margin: 0;
+  color: #142e3c;
+  font-size: clamp(34px, 3.2vw, 54px);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -.045em;
+}
+
+.institution-sign-in .sign-in-intro {
+  margin: 11px 0 22px;
+  color: #4c6072;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.institution-sign-in .sign-in-action {
+  display: inline-flex;
+  width: 100%;
+  min-height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid #176477;
+  border-radius: 8px;
+  background: #176477;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.institution-sign-in .sign-in-action:not(.sign-in-secondary):hover:not(:disabled) { background: #114c5d; text-decoration: none; }
+
+.institution-sign-in .sign-in-secondary {
+  border-color: #c6d7df;
+  background: #fff;
+  color: #145468;
+}
+
+.institution-sign-in .sign-in-secondary:hover { background: #e6f3f1; }
+.institution-sign-in .sign-in-divider { margin: 16px 0; border-top: 1px solid #dce4e9; }
+
+.institution-sign-in .sign-in-note,
+.institution-sign-in .sign-in-recovery { color: #4c6072; font-size: 14px; line-height: 1.55; }
+
+.institution-sign-in .sign-in-note { margin: 11px 0 0; }
+.institution-sign-in .sign-in-recovery { margin: 18px 0 0; }
+.institution-sign-in .sign-in-recovery strong { color: #142e3c; }
+.institution-sign-in .sign-in-content .state,
+.institution-sign-in .sign-in-error {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #dce4e9;
+  border-radius: 8px;
+  background: #f3f7f8;
+  color: #142e3c;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.institution-sign-in .sign-in-content .state.error,
+.institution-sign-in .sign-in-error {
+  border-color: #ebc9c6;
+  background: #fdf3f2;
+  color: #782f31;
+}
+
+.institution-sign-in .sign-in-content .state { flex-wrap: wrap; }
+.institution-sign-in :is(button, a):focus-visible { outline: 3px solid #176477; outline-offset: 4px; }
+
+@media (max-width: 850px) {
+  .institution-sign-in { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "auth" "story"; }
+  .institution-sign-in .sign-in-mobile-brand { grid-area: brand; display: block; padding: 18px clamp(22px, 6vw, 60px); background: #0d2d3d; }
+  .institution-sign-in .sign-in-brand { display: none; }
+  .institution-sign-in .sign-in-auth { padding: 36px clamp(22px, 6vw, 60px) 42px; }
+  .institution-sign-in .sign-in-story { padding: 35px clamp(22px, 6vw, 60px); }
+  .institution-sign-in .sign-in-story-content { margin: auto; padding: 0; }
+}
+
+@media (max-width: 460px) {
+  .institution-sign-in .sign-in-emblem { margin-bottom: 16px; }
+  .institution-sign-in .sign-in-intro { margin-bottom: 22px; }
+  .institution-sign-in .sign-in-capabilities { grid-template-columns: 1fr; }
+}

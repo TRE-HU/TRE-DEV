@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, Bell, ChartNoAxesColumn, ChevronDown, Database, FlaskConical, FolderKanban, House, ListChecks, LogIn, Table2, Upload } from 'lucide-react'
+import { Activity, Bell, ChartNoAxesColumn, ChevronDown, Database, FlaskConical, FolderKanban, House, ListChecks, LogIn, ShieldCheck, Table2, Upload } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { ApiError, type Role, type Session, type TreApi, type User } from './api/types'
 import { integrationRoutes, isRole, ownsProject, workspaces, type NavigationItem } from './roles'
@@ -10,6 +10,8 @@ import { GovernedDownload } from './download'
 import { accountLabels, AccountLayout, AccountProfile, ApplicationStatus, Registration, VerifyEmail } from './accounts'
 import { CoordinatorDatasets, IntakePage, ReviewQueue, ReviewRequest, UploadDataset } from './workflow-pages'
 import { ActivityPage } from './activity'
+import signInNetwork from './sign-in-network.svg'
+import './sign-in.css'
 
 const workflowPages = {
   'S-03': <UploadDataset />, 'S-04': <IntakePage step="check" />, 'S-05': <IntakePage step="terms" />,
@@ -129,24 +131,46 @@ export function App({ api }: { api: TreApi }) {
 
   if (session !== 'ready' || !user) {
     const screen = entryRole === 'Coordinator' ? 'S-01' : entryRole === 'Custodian' ? 'S-01c' : 'S-01b'
-    return <><header className="global"><Brand /></header><main className="login-screen" data-screen={screen}><section className="login panel">
-      <div className="login-brand"><span className="brand-mark"><FlaskConical size={22} /></span><span>Global Health TRE<small>Trusted Research Environment</small></span></div>
-      <h1>{entryRole ? workspaces[entryRole].label + ' sign-in' : 'Sign in to the TRE'}</h1>
-      {session === 'loading' && <State loading />}
-      {session === 'error' && <State error={error} retry={() => { setSession('loading'); void verify() }} />}
-      {session === 'guest' && <><p>Use your institutional account to open your clinical research workspace.</p>
-        <p>Access is restricted to approved institutional accounts. New applicants must verify their email and complete institutional review.</p>
-        {error !== undefined && <p className="field-error" role="alert">{errorMessage(error)}</p>}
-        <button className="primary login-action" disabled={signingIn} onClick={() => void authenticate()}><LogIn size={16} />{demo ? 'Sign in as demo researcher' : 'Sign in with your institution'}</button>
-        <p className="login-request"><Link to="/account/request">Request an account</Link> · Recover credentials through your institution’s sign-in service.</p>
-        {demo && <div className="login-demo"><strong>Demo · Synthetic data</strong><p>Sign-in, access decisions, notifications and downloads are simulated in this workspace.</p>
-          <div className="actions demo-roles">
-            <button disabled={signingIn} onClick={() => void authenticate('Coordinator')}>Sign in as demo coordinator</button>
-            <button disabled={signingIn} onClick={() => void authenticate('Custodian')}>Sign in as demo custodian</button>
-          </div>
-          <p><a href="/?scenario=clean">Start with no projects</a> · <a href="/">Open sample projects</a></p>
-        </div>}</>}
-    </section></main></>
+    return <main className="institution-sign-in" data-screen={screen}>
+      <div className="sign-in-mobile-brand"><Brand /></div>
+      <section className="sign-in-auth" aria-labelledby="sign-in-title">
+        <div className="sign-in-content">
+          <span className="sign-in-emblem" aria-hidden="true"><ShieldCheck size={25} /></span>
+          <h1 id="sign-in-title">{entryRole ? workspaces[entryRole].label + ' sign-in' : 'Welcome'}</h1>
+          <p className="sign-in-intro">Access your institutional research workspace.</p>
+          {session === 'loading' && <State loading />}
+          {session === 'error' && <State error={error} retry={() => { setSession('loading'); void verify() }} />}
+          {session === 'guest' && <>
+            {error !== undefined && <p className="sign-in-error" role="alert">{errorMessage(error)}</p>}
+            <button className="primary sign-in-action" disabled={signingIn} onClick={() => void authenticate()}><LogIn size={17} aria-hidden="true" />{demo ? 'Sign in as demo researcher' : 'Sign in with your institution'}</button>
+            {signingIn && <p className="sign-in-note" role="status">Opening sign-in…</p>}
+            <div className="sign-in-divider" aria-hidden="true" />
+            <Link className="button sign-in-action sign-in-secondary" to="/account/request">Request an account</Link>
+            <p className="sign-in-note">New applicants must verify their email and complete institutional verification before accessing the research environment.</p>
+            <p className="sign-in-recovery"><strong>Having trouble signing in?</strong> Recover your credentials through your institution’s sign-in service.</p>
+            {demo && <div className="login-demo"><strong>Demo · Synthetic data</strong><p>Sign-in, access decisions, notifications and downloads are simulated in this workspace.</p>
+              <div className="actions demo-roles">
+                <button disabled={signingIn} onClick={() => void authenticate('Coordinator')}>Sign in as demo coordinator</button>
+                <button disabled={signingIn} onClick={() => void authenticate('Custodian')}>Sign in as demo custodian</button>
+              </div>
+              <p><a href="/?scenario=clean">Start with no projects</a> · <a href="/">Open sample projects</a></p>
+            </div>}</>}
+        </div>
+      </section>
+      <section className="sign-in-story" aria-labelledby="sign-in-story-title">
+        <header className="sign-in-brand"><Brand /></header>
+        <div className="sign-in-story-content">
+          <h2 id="sign-in-story-title">Better data.<br />Trusted access.<br /><span>Global impact.</span></h2>
+          <p>Connecting health institutions and researchers through a governed research environment.</p>
+          <img className="sign-in-network" src={signInNetwork} alt="" width="600" height="210" />
+          <ul className="sign-in-capabilities">
+            <li><ShieldCheck size={18} aria-hidden="true" />Governed data access</li>
+            <li><Database size={18} aria-hidden="true" />Research-ready datasets</li>
+            <li><ChartNoAxesColumn size={18} aria-hidden="true" />Integrated research and analysis</li>
+          </ul>
+        </div>
+      </section>
+    </main>
   }
 
   return <Routes>
