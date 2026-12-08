@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { answerQuestionsLater, missingDateCsv, selectDemoCsv } from './upload-fixtures'
+import { assertCsrfRequest, seedCsrfCookie } from './csrf-fixture'
 
 async function details(page: Page, role: string) {
   await page.getByRole('radio', { name: role }).check()
@@ -104,7 +105,9 @@ test('provisional HTTP adapter denies accounts awaiting review or suspended even
   await page.goto(origin + '/account/verify')
   await expect(page.getByRole('alert')).toContainText('invalid or expired')
   await page.screenshot({ path: info.outputPath('invalid-link.png') })
-  await page.route('**/api/v1/account/email-verification', route => {
+  await seedCsrfCookie(page, origin)
+  await page.route('**/api/v1/account/email-verification', async route => {
+    await assertCsrfRequest(route.request())
     expect(route.request().postDataJSON()).toEqual({ token: 'synthetic-token' })
     return route.fulfill({ json: { applicationId: 'a', status: 'PendingInstitutionalReview', requestedRole: 'Researcher',
       emailVerified: true, institutionVerified: false } })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { BarChart3, ChevronRight, Columns3, Database, Download, FileText, Filter as FilterIcon, LockKeyhole, Table2 } from 'lucide-react'
+import { BarChart3, Columns3, Database, Download, FileText, Filter as FilterIcon, LockKeyhole, Table2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { datasetUrl, projectUrl, useScope, useTre } from './app'
 import { canExplore, canRequest, Dictionary } from './catalogue'
@@ -22,8 +22,18 @@ export function Analysis() {
           : <Link className="button" to={path + '/analysis'}><Table2 size={15} /> Back to explore</Link>}</>}
     </PageTitle>
     {!scope.data ? <State loading={scope.pending} error={scope.error} retry={scope.retry} /> :
-      <><div className="analysis-context"><div className="analysis-path"><Database size={16} />{projectTitle && <><span>{projectTitle}</span><ChevronRight size={14} /></>}<strong>{scope.data.title}</strong></div>
-        <Status value={scope.data.readiness} /><Status value={scope.data.accessStatus} /></div>
+      <><div className="analysis-context">
+        <div className="analysis-scope"><Database size={20} aria-hidden="true" />
+          <div className="analysis-identity">
+            {projectTitle && <span className="analysis-project">{projectTitle}</span>}
+            <strong>{scope.data.title}</strong>
+          </div>
+        </div>
+        <dl className="analysis-governance">
+          <div><dt>Readiness</dt><dd><Status value={scope.data.readiness} /></dd></div>
+          <div><dt>Project access</dt><dd><Status value={scope.data.accessStatus} /></dd></div>
+        </dl>
+      </div>
         {canExplore(scope.data) ? <AuthorizedAnalysis key={path} item={scope.data} projectId={scope.projectId} charts={mode === 'charts'} />
           : <div className="panel"><State error={new ApiError(403, scope.data.readiness !== 'AnalysisReady'
             ? 'This dataset is not analysis-ready.' : 'Explore requires approval for this project and dataset.')} />
@@ -108,19 +118,25 @@ function AnalysisEditor({ item, fields, projectId, charts }: { item: Dataset; fi
 
   function toggle(panel: typeof open) { setValidation(''); setOpen(open === panel ? undefined : panel) }
   const clear = () => update({ ...input, filters: [] })
-  const browse = <section className="panel analysis-pane" aria-label="Analysis table">
+  const filtersLabel = view.data && rows.data && !failed ? 'Applied filters' : 'Requested filters'
+  const browse = <section className="panel analysis-pane" aria-labelledby="analysis-table-heading">
+    <header className="analysis-pane-heading">
+      <h2 id="analysis-table-heading"><Table2 size={16} aria-hidden="true" /> Analysis data</h2>
+      <span className="read-only"><LockKeyhole size={13} aria-hidden="true" /> Read-only</span>
+    </header>
     <div className="grid-tools">
-      <span className="grid-label"><Table2 size={16} /> Analysis data</span>
       <button aria-expanded={open === 'columns'} onClick={() => toggle('columns')}><Columns3 size={15} /> Columns <span className="count">{columns.length}</span></button>
       <button aria-expanded={open === 'filters'} disabled={!filterable.length} onClick={() => toggle('filters')}><FilterIcon size={15} /> Filters <span className="count">{input.filters.length}</span></button>
       <button aria-expanded={open === 'dictionary'} onClick={() => toggle('dictionary')}><FileText size={15} /> Dictionary</button>
       {view.data && !forbidden && <span className="view-id">AnalysisView <code>{view.data.viewId}</code></span>}
     </div>
     {open === 'columns' && <fieldset className="control-panel"><legend>Visible columns</legend>
+      <div className="column-options">
       {fields.map(field => <label className="check" key={field.fieldId}><input type="checkbox" checked={input.selectedColumns.includes(field.fieldId)}
         onChange={event => update({ ...input, selectedColumns: event.target.checked
           ? fields.filter(item => item.fieldId === field.fieldId || input.selectedColumns.includes(item.fieldId)).map(item => item.fieldId)
           : input.selectedColumns.filter(id => id !== field.fieldId) })} />{field.label}</label>)}
+      </div>
     </fieldset>}
     {open === 'dictionary' && <Dictionary fields={fields} />}
     {open === 'filters' && chosen && <form className="filter-form" onSubmit={addFilter} noValidate>
@@ -139,7 +155,8 @@ function AnalysisEditor({ item, fields, projectId, charts }: { item: Dataset; fi
       <button className="primary">Apply filter</button>
     </form>}
     {validation && <p className="field-error control-error" role="alert">{validation}</p>}
-    {!!input.filters.length && <div className="filter-strip" aria-label="Active filters">
+    {!!input.filters.length && <div className="filter-strip" aria-label={filtersLabel}>
+      <strong>{filtersLabel}</strong>
       {input.filters.map(filter => {
         const label = fields.find(field => field.fieldId === filter.fieldId)?.label
         const display = filter.value ?? [filter.min == null ? '' : '≥ ' + filter.min, filter.max == null ? '' : '≤ ' + filter.max].filter(Boolean).join(' and ')
@@ -154,11 +171,10 @@ function AnalysisEditor({ item, fields, projectId, charts }: { item: Dataset; fi
         setScopeFailure(undefined)
         view.retry()
       } : rows.retry} />
-      : rows.data.suppressed ? <State>The analysis service withheld this cohort under its minimum-size policy.</State>
+      : rows.data.suppressed ? <State variant="privacy">The analysis service withheld this cohort under its minimum-size policy.</State>
         : rows.data.total === 0 ? <div data-screen="S-10e"><State>No rows match the current filters. {!!input.filters.length && <button onClick={clear}>Clear filters</button>}</State></div>
           : <DataGrid fields={columns.filter(field => view.data?.selectedColumns.includes(field.fieldId))} rows={rows.data} axes={charts ? axes : undefined} />}
     {rows.data && !failed && <div className="grid-footer">
-      <span className="read-only"><LockKeyhole size={13} /> Read-only</span>
       <label className="inline-label">Rows per page<select value={size} onChange={event => { setPage(1); setSize(Number(event.target.value)) }}><option>10</option><option>25</option><option>50</option></select></label>
       <Pager total={rows.data.total} page={page} pageSize={size} onPage={setPage} />
     </div>}

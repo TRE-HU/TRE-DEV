@@ -4,6 +4,9 @@ import { App } from './app'
 import { loadApi } from './api'
 import { errorMessage } from './ui'
 import './styles.css'
+import './authenticated.css'
+import './researcher.css'
+import './operations.css'
 
 const root = createRoot(document.getElementById('root')!)
 loadApi().then(api => root.render(<BrowserRouter><App api={api} /></BrowserRouter>)).catch(error => {

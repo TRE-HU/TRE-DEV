@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { assertCsrfRequest, seedCsrfCookie } from './csrf-fixture'
 
 const origin = 'http://127.0.0.1:4176'
 const route = '/projects/a/datasets/b'
@@ -34,6 +35,7 @@ test('[QA-19] HTTP download requires an authorized attachment and reports only s
     request.fulfill({ json: { eligible: true, accessStatus: 'Approved' } }))
   await page.route('**/api/v1' + route + '/downloads', async request => {
     requests.push(request.request().method())
+    await assertCsrfRequest(request.request())
     await request.fulfill({
       status,
       body: status === 200 ? 'value\n1\n' : '',
@@ -48,6 +50,14 @@ test('[QA-19] HTTP download requires an authorized attachment and reports only s
   page.on('download', download => emitted.push(download.suggestedFilename()))
   await page.goto(origin + route + '/download')
   const button = page.getByRole('button', { name: 'Download analysis file' })
+  await expect(button).toBeEnabled()
+  await button.click()
+  await expect(page.getByRole('alert')).toContainText('The request verification token is unavailable.')
+  await expect(button).toBeDisabled()
+  expect(requests).toEqual([])
+  expect(emitted).toEqual([])
+  await seedCsrfCookie(page, origin)
+  await page.reload()
   await button.click()
   await expect(page.getByRole('alert')).toContainText('service is unavailable')
   status = 200
@@ -76,6 +86,7 @@ test('[QA-19] HTTP download requires an authorized attachment and reports only s
 })
 
 test('[QA-20] HTTP dictionary and grid tolerate sparse or malformed values without rendering blocked fields', async ({ page }) => {
+  await seedCsrfCookie(page, origin)
   await stubResearcher(page)
   const fields = [
     { fieldId: 'age', label: 'Age', dataType: 'number' },
@@ -84,7 +95,8 @@ test('[QA-20] HTTP dictionary and grid tolerate sparse or malformed values witho
     { fieldId: 'secret', label: 'Blocked identifier', dataType: 'text', isIdentifier: true },
   ]
   await page.route('**/api/v1' + route + '/dictionary', request => request.fulfill({ json: { fields } }))
-  await page.route('**/api/v1' + route + '/analysis-views', request => {
+  await page.route('**/api/v1' + route + '/analysis-views', async request => {
+    await assertCsrfRequest(request.request())
     expect(request.request().postDataJSON().selectedColumns).toEqual(['age', 'date', 'flag'])
     return request.fulfill({ json: { ...request.request().postDataJSON(), viewId: 'test-view', projectId: 'a', datasetId: 'b' } })
   })

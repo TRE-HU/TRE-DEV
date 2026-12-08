@@ -250,17 +250,24 @@ test('shows simulated success and denies unauthorized downloads without emitting
   await signIn(page, baseline + '/download')
   await page.getByRole('button', { name: 'Simulate download' }).click()
   await expect(page.getByRole('status')).toContainText('No file or audit record was created.')
-  await page.goto(survey + '/download')
+  expect(files).toBe(0)
+  await page.goto(baseline + '/download?scenario=download-denied', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Simulate download' }).click()
+  await expect(page.locator('[data-screen="S-12e"]')).toContainText('No file was issued')
+  expect(files).toBe(0)
+})
+
+test('blocks governed downloads without an eligible project approval', async ({ page }) => {
+  let files = 0
+  page.on('download', () => files++)
+  await signIn(page, survey + '/download')
   await expect(page.getByRole('button', { name: 'Simulate download' })).toBeDisabled()
   await expect(page.getByRole('link', { name: 'Request access' })).toBeVisible()
   for (const [route, status] of [['/projects/methods/datasets/baseline', 'In review'], [project + '/datasets/pilot', 'Denied']]) {
-    await page.goto(route + '/download')
+    await page.goto(route + '/download', { waitUntil: 'domcontentloaded' })
     await expect(page.getByText(status, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Simulate download' })).toBeDisabled()
   }
-  await page.goto(baseline + '/download?scenario=download-denied')
-  await page.getByRole('button', { name: 'Simulate download' }).click()
-  await expect(page.locator('[data-screen="S-12e"]')).toContainText('No file was issued')
   expect(files).toBe(0)
 })
 
@@ -305,6 +312,31 @@ test('[QA-22] narrow workspace stacks the chart and keeps both spreadsheet scrol
   const chartBounds = await page.locator('.chart-panel').boundingBox()
   const tableBounds = await page.locator('.analysis-pane').boundingBox()
   expect(chartBounds!.y).toBeGreaterThan(tableBounds!.y)
+})
+
+test('wraps authenticated navigation and keeps the current dataset tab reachable on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, explore + '?tab=charts')
+  await expect(grid(page)).toBeVisible()
+  const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+  const current = tabs.getByRole('link', { name: 'Charts', exact: true })
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const rail of [mainNav(page), tabs]) {
+      const { content, viewport } = await rail.evaluate(node => ({
+        content: node.scrollWidth, viewport: node.clientWidth,
+      }))
+      expect(content).toBe(viewport)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await expect(current).toBeInViewport()
+  }
+  const details = tabs.getByRole('link', { name: 'Dataset details' })
+  await details.focus()
+  await expect(details).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(baseline + '$'))
 })
 
 test('captures implemented researcher screens @visual', async ({ page }, info) => {

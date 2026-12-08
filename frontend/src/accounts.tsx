@@ -242,37 +242,53 @@ export function AccountProfile() {
   const [error, setError] = useState<unknown>()
   const [saved, setSaved] = useState(false)
   const [busy, setBusy] = useState(false)
+  const returnToEdit = useRef(false)
+  const focusDepartment = useCallback((input: HTMLInputElement | null) => input?.focus(), [])
+  const focusEdit = useCallback((button: HTMLButtonElement | null) => {
+    if (button && returnToEdit.current) {
+      returnToEdit.current = false
+      button.focus()
+    }
+  }, [])
   useEffect(() => { if (result.error) onError(result.error) }, [result.error, onError])
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!draft) return
     setBusy(true); setError(undefined); setSaved(false)
-    try { await api.accounts.updateProfile(draft); setSaved(true); setDraft(undefined); result.retry() }
+    try {
+      await api.accounts.updateProfile(draft)
+      returnToEdit.current = true
+      setSaved(true); setDraft(undefined); result.retry()
+    }
     catch (error) { setError(error); onError(error) }
     finally { setBusy(false) }
   }
   const profile = result.data
-  return <section className="workspace">
+  return <section className="workspace operations-workspace operations-profile">
     <PageTitle title="Account profile" icon={<UserRound size={20} />} />
-    <section className="panel profile-panel">
-      {result.pending || result.error ? <State loading={result.pending} error={result.error} retry={result.retry} /> : profile &&
-        <div className="panel-body"><dl className="account-summary">
-          <div><dt>Full name</dt><dd>{profile.fullName}</dd></div>
-          <div><dt>Institutional email</dt><dd>{profile.email}</dd></div>
-          <div><dt>Organization</dt><dd>{profile.organization}</dd></div>
-          <div><dt>Assigned platform role</dt><dd>{workspaces[user.role].label}</dd></div>
-          <div><dt>Verification</dt><dd>Email {profile.emailVerified ? 'verified' : 'unverified'} · Institution {profile.institutionVerified ? 'verified' : 'unverified'}</dd></div>
-          <div><dt>Department</dt><dd>{profile.department || 'Unavailable'}</dd></div>
-          <div><dt>Professional position</dt><dd>{profile.position || 'Unavailable'}</dd></div>
-        </dl>
+    {result.pending || result.error ? <section className="panel profile-panel"><State loading={result.pending} error={result.error} retry={result.retry} /></section> : profile &&
+      <div className="operations-profile-layout">
+        <section className="panel"><h2>Institutional identity</h2><div className="panel-body">
+          <dl className="account-summary">
+            <div><dt>Full name</dt><dd>{profile.fullName}</dd></div>
+            <div><dt>Institutional email</dt><dd>{profile.email}</dd></div>
+            <div><dt>Organization</dt><dd>{profile.organization}</dd></div>
+            <div><dt>Assigned platform role</dt><dd>{workspaces[user.role].label}</dd></div>
+            <div className="profile-verification"><dt>Verification</dt><dd>Email {profile.emailVerified ? 'verified' : 'unverified'} · Institution {profile.institutionVerified ? 'verified' : 'unverified'}</dd></div>
+          </dl>
+        </div></section>
+        <section className="panel operations-profile-details"><h2>Professional details</h2><div className="panel-body">
           {draft ? <form className="account-form" onSubmit={save}>
-            <label>Department<input value={draft.department} maxLength={200} onChange={event => setDraft({ ...draft, department: event.target.value })} /></label>
+            <label>Department<input ref={focusDepartment} value={draft.department} maxLength={200} onChange={event => setDraft({ ...draft, department: event.target.value })} /></label>
             <label>Professional position<input value={draft.position} maxLength={200} onChange={event => setDraft({ ...draft, position: event.target.value })} /></label>
-            <div className="actions"><button className="primary" disabled={busy}>Save profile</button><button type="button" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</button></div>
-          </form> : <button onClick={() => { setSaved(false); setDraft({ department: profile.department, position: profile.position }) }}>Edit profile</button>}
+            <div className="actions"><button className="primary" disabled={busy}>Save profile</button><button type="button" disabled={busy} onClick={() => { returnToEdit.current = true; setDraft(undefined) }}>Cancel</button></div>
+          </form> : <><dl className="account-summary">
+            <div><dt>Department</dt><dd>{profile.department || 'Unavailable'}</dd></div>
+            <div><dt>Professional position</dt><dd>{profile.position || 'Unavailable'}</dd></div>
+          </dl><div className="actions"><button ref={focusEdit} onClick={() => { setSaved(false); setDraft({ department: profile.department, position: profile.position }) }}>Edit profile</button></div></>}
           {saved && <p role="status" className="success">Profile updated.</p>}
           {error != null && <State error={error} />}
-        </div>}
-    </section>
+        </div></section>
+      </div>}
   </section>
 }

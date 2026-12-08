@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, BarChart3, ChartLine, ChartScatter, PieChart, Play, SlidersHorizontal } from 'lucide-react'
+import { ArrowRight, BarChart3, ChartLine, ChartScatter, PieChart, Play } from 'lucide-react'
 import { useTre } from './app'
 import { validateChart } from './api/analysis'
 import { ApiError, type Chart, type ChartInput, type Field, type View } from './api/types'
@@ -66,7 +66,7 @@ export function ChartWorkspace({ view, fields, onScopeFailure, onChartFields }: 
   }
 
   return <section className="panel chart-panel">
-    <h2><BarChart3 size={16} /> {selected ? input.type + ' chart configuration' : 'Choose a chart'} {view && <code>{view.viewId}</code>}</h2>
+    <h2><BarChart3 size={16} aria-hidden="true" /> {selected ? input.type + ' chart configuration' : 'Choose a chart'}</h2>
     {!selected ? <div className="chart-picker">
       <button onClick={() => choose('Bar')}><strong>Bar chart</strong><i><BarChart3 size={21} /></i><span>Compare counts or measures across categories.</span><ArrowRight className="chart-arrow" size={16} /></button>
       <button onClick={() => choose('Line')}><strong>Line chart</strong><i><ChartLine size={21} /></i><span>Show changes across dates or ordered numeric values.</span><ArrowRight className="chart-arrow" size={16} /></button>
@@ -74,7 +74,7 @@ export function ChartWorkspace({ view, fields, onScopeFailure, onChartFields }: 
       <button onClick={() => choose('Pie')}><strong>Pie chart</strong><i><PieChart size={21} /></i><span>Show proportional shares across categories.</span><ArrowRight className="chart-arrow" size={16} /></button>
     </div> : <>
       <form className="chart-form" onSubmit={draw}>
-        <label>Chart title<input value={input.title} onChange={event => edit({ title: event.target.value })} placeholder={input.type + ' chart'} /></label>
+        <label className="chart-title-control">Chart title<input value={input.title} onChange={event => edit({ title: event.target.value })} placeholder={input.type + ' chart'} /></label>
         <label>{input.type === 'Pie' ? 'Category' : 'X-axis'}<select value={xFields.some(field => field.fieldId === input.xField) ? input.xField : ''} onChange={event => edit({ xField: event.target.value })}>
           <option value="">Choose a column</option>{xFields.map(field => <option value={field.fieldId} key={field.fieldId}>{field.label}</option>)}
         </select></label>
@@ -91,11 +91,14 @@ export function ChartWorkspace({ view, fields, onScopeFailure, onChartFields }: 
           setSelected(false); setSubmitted(undefined); setFailure('')
         }}>Change chart type</button></div>
       </form>
+      <section className="chart-preview" aria-labelledby="chart-preview-heading">
+      <h3 id="chart-preview-heading">Chart preview</h3>
       {failure && <p className="field-error control-error" role="alert">{failure}</p>}
       {!failure && !busy && plot.error != null && <State error={plot.error} retry={plot.error instanceof ApiError && plot.error.status === 422 ? undefined : plot.retry} />}
       {busy && <State loading />}
       {!busy && plot.data && submitted && <Plot chart={plot.data} input={submitted} fields={fields} />}
-      {!busy && !submitted && !failure && <div className="chart-placeholder"><SlidersHorizontal size={23} /><p>Choose an axis and generate the chart to preview the filtered data.</p></div>}
+      {!busy && !submitted && !failure && <div className="chart-placeholder"><p>Choose an axis and generate the chart to preview the filtered data.</p></div>}
+      </section>
     </>}
   </section>
 }

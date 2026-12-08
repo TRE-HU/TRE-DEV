@@ -7,7 +7,7 @@ import { PageTitle, Pager, State, labelStatus, useResource } from './ui'
 
 export function ActivityPage({ kind }: { kind: 'dataset' | 'personal' | 'downloads' }) {
   const { datasetId = '' } = useParams()
-  return <section className="workspace">
+  return <section className={kind === 'dataset' ? 'workspace operations-workspace operations-activity' : 'workspace researcher-surface researcher-activity'}>
     <PageTitle title={kind === 'dataset' ? 'Dataset activity' : kind === 'downloads' ? 'Download history' : 'My access and activity'} icon={<History size={20} />}>
       {kind !== 'dataset' && <Link className="button" to={kind === 'downloads' ? '/activity' : '/activity/downloads'}>{kind === 'downloads' ? 'My activity' : 'Download history'}</Link>}
     </PageTitle>
@@ -58,7 +58,8 @@ export function ActivityTable({ kind, id = '' }: { kind: ActivityScope['kind']; 
     </form>
     {result.pending || result.error ? <State loading={result.pending} error={result.error} retry={result.retry} /> :
       <>{!ordered.length ? <State>No activity records found.</State> :
-        <div className="table-scroll"><table className="list-table" aria-label="Activity records">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable activity records">
+          <table className="list-table" aria-label="Activity records">
           <thead><tr>{['Timestamp', 'Actor', 'Role', 'Action', 'Resource', 'Outcome', 'Previous state', 'New state', 'Audit reference'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
           <tbody>{ordered.map(event => <tr key={event.id}>
             <td><time dateTime={event.at}>{event.at}</time></td><td>{event.actor ?? '—'}</td><td>{event.role ?? '—'}</td>

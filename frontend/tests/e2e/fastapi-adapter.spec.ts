@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { assertCsrfRequest, seedCsrfCookie } from './csrf-fixture'
 
 const origin = 'http://127.0.0.1:4177'
 const api = origin + '/api/v1'
@@ -77,6 +78,7 @@ test('built startup fails safely and discovery sends real query parameters @visu
 })
 
 test('coordinator sends actual multipart bytes and shows only server check results @visual', async ({ page }, info) => {
+  await seedCsrfCookie(page, origin)
   const base = { ...dataset, title: 'Local file', file_name: 'selected.csv', status: 'CheckFailed', is_prepared: false,
     check_report: { row_count: 1, column_count: 1, headers: ['score'],
       blocking_errors: ["Required column 'visit_date' is missing"], warnings: [], missing_value_counts: {} },
@@ -85,9 +87,10 @@ test('coordinator sends actual multipart bytes and shows only server check resul
   await page.route(api + '/coordinator/datasets', route => route.fulfill({ json: [base] }))
   await page.route(api + '/coordinator/datasets/d', route => route.fulfill({ json: base }))
   let attempts = 0
-  await page.route(api + '/datasets/upload', route => {
+  await page.route(api + '/datasets/upload', async route => {
     const upload = route.request()
     expect(upload.method()).toBe('POST')
+    await assertCsrfRequest(upload)
     expect(upload.headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/)
     const body = upload.postData()
     expect(body).toContain('filename="selected.csv"')
@@ -115,6 +118,7 @@ test('coordinator sends actual multipart bytes and shows only server check resul
 })
 
 test('project views paginate existing AnalysisView, render complete-view charts and verified download receipts @visual', async ({ page }, info) => {
+  await seedCsrfCookie(page, origin)
   await page.route(api + '/auth/me', route => route.fulfill({ json: user }))
   await page.route(api + '/projects', route => route.fulfill({ json: [project] }))
   await page.route(api + '/datasets', route => route.fulfill({ json: [dataset] }))
@@ -127,8 +131,9 @@ test('project views paginate existing AnalysisView, render complete-view charts 
   })
   let viewsCreated = 0
   let requestedPage = 0
-  await page.route(api + '/projects/p/views', route => {
+  await page.route(api + '/projects/p/views', async route => {
     expect(route.request().method()).toBe('POST')
+    await assertCsrfRequest(route.request())
     const body = route.request().postDataJSON()
     expect(body).toMatchObject({ dataset_id: 'd', selected_columns: ['score'], row_filters: [], limit: 25, offset: 0 })
     viewsCreated++
@@ -145,8 +150,9 @@ test('project views paginate existing AnalysisView, render complete-view charts 
       total: 28, page: requestedPage, pageSize: 25, suppressed: false,
     } })
   })
-  await page.route(api + '/projects/p/views/v-1/charts', route => {
+  await page.route(api + '/projects/p/views/v-1/charts', async route => {
     expect(route.request().method()).toBe('POST')
+    await assertCsrfRequest(route.request())
     expect(route.request().postDataJSON()).toMatchObject({ chart_type: 'bar', x_field: 'score', aggregation: 'count' })
     return route.fulfill({ status: 201, json: {
       spec: { project_id: 'p', view_id: 'v-1' },
@@ -195,6 +201,7 @@ test('project views paginate existing AnalysisView, render complete-view charts 
 })
 
 test('custodian sees requester identity, sends review decision and separately grants download', async ({ page }) => {
+  await seedCsrfCookie(page, origin)
   const pending = { ...access, status: 'Submitted', download_allowed: false, decision_audit_reference: null }
   let confirmed = false
   await page.route(api + '/auth/me', route => route.fulfill({ json: { ...user, role: 'custodian' } }))
@@ -204,8 +211,9 @@ test('custodian sees requester identity, sends review decision and separately gr
   await page.route(api + '/custodian/access-requests/a/history?*', route => route.fulfill({
     json: { items: [], total: 0, page: 1, pageSize: 10 },
   }))
-  await page.route(api + '/access-requests/a/review', route => {
+  await page.route(api + '/access-requests/a/review', async route => {
     expect(route.request().method()).toBe('POST')
+    await assertCsrfRequest(route.request())
     expect(route.request().postDataJSON()).toEqual({ decision: 'approve', download_allowed: true })
     confirmed = true
     return route.fulfill({ json: { access_request: access, transfer_receipt: null } })

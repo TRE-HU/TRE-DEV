@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { answerQuestionsLater, selectDemoCsv } from './upload-fixtures'
+import { assertCsrfRequest, seedCsrfCookie } from './csrf-fixture'
 
 test('coordinator dataset activity follows real simulated transitions in reverse chronological order', async ({ page }, info) => {
   test.slow()
@@ -34,10 +35,12 @@ test('coordinator dataset activity follows real simulated transitions in reverse
 
 test('server upload receipt and storage fields are displayed and scoped activity handles errors and denial', async ({ page }) => {
   const origin = 'http://127.0.0.1:4176'
+  await seedCsrfCookie(page, origin)
   const record = { datasetId: 'sent', filename: 'synthetic.csv', status: 'Checked', issues: [], localTerms: [] }
   await page.route('**/api/v1/me', route => route.fulfill({ json: { userId: 'test', displayName: 'Test Coordinator', role: 'Coordinator' } }))
-  await page.route('**/api/v1/coordinator/datasets', route => {
+  await page.route('**/api/v1/coordinator/datasets', async route => {
     expect(route.request().method()).toBe('POST')
+    await assertCsrfRequest(route.request())
     expect(route.request().headers()['content-type']).toMatch(/^multipart\/form-data; boundary=/)
     expect(route.request().postData()).toContain('filename="synthetic.csv"')
     expect(route.request().postData()).toContain('value\n1\n')

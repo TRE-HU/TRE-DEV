@@ -28,19 +28,23 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>, key: s
   return { ...(result?.key === token && result.load === load ? result : { pending: true }), retry }
 }
 
-export function State({ loading, error, retry, children }: { loading?: boolean; error?: unknown; retry?: () => void; children?: ReactNode }) {
-  if (loading) return <div className="state" role="status"><LoaderCircle size={18} className="spin" /> Loading…</div>
-  if (error) return <div className="state error" role="alert"><AlertCircle size={18} />
+export function State({ loading, error, retry, children, variant }: {
+  loading?: boolean; error?: unknown; retry?: () => void; children?: ReactNode; variant?: 'privacy'
+}) {
+  if (loading) return <div className="state loading" role="status"><LoaderCircle size={18} className="spin" /> Loading…</div>
+  const blocked = error instanceof ApiError && [401, 403].includes(error.status)
+  if (error) return <div className={blocked ? 'state error blocked' : 'state error'} role="alert"><AlertCircle size={18} />
     <span>{errorMessage(error)}</span>{retry && !(error instanceof ApiError && [400, 401, 403, 404, 413, 415, 422, 501].includes(error.status)) &&
       <button onClick={retry}>Retry</button>}
   </div>
-  return <div className="state">{children}</div>
+  return <div className={variant === 'privacy' ? 'state privacy' : 'state'}>{children}</div>
 }
 
 export function Status({ value }: { value: string }) {
   const tone = ['Approved', 'AnalysisReady'].includes(value) ? 'good'
     : ['Denied', 'CheckFailed', 'ProcessFailed'].includes(value) ? 'bad'
-      : ['InReview', 'Submitted', 'Processing'].includes(value) ? 'warn' : 'neutral'
+      : ['InReview', 'Submitted', 'Pending'].includes(value) ? 'warn'
+        : value === 'Processing' ? 'info' : 'neutral'
   return <span className={'status ' + tone}>{labelStatus(value)}</span>
 }
 
