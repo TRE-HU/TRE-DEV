@@ -308,7 +308,7 @@ def test_outbound_airlock_reject_revoke_and_json_export(test_env, tokens):
 # -------------------- GOVERNANCE, HASH DE-ID, AUTH COOKIES, OPENAPI & SAFE 500 --------------------
 
 
-def test_governance_edge_cases_hash_deid_and_auth_endpoints(test_env, tokens):
+def test_governance_edge_cases_deid_mode_and_auth_endpoints(test_env, tokens):
     c = test_env["client"]
 
     # OpenAPI v3 + Swagger UI at /api/docs (non-prod) + root banner, and disabled in prod
@@ -350,11 +350,11 @@ def test_governance_edge_cases_hash_deid_and_auth_endpoints(test_env, tokens):
     assert c.delete("/api/v1/auth/tokens/does-not-exist", headers=tokens["researcher"]).status_code == 404
     assert c.get("/api/v1/auth/notifications", headers=tokens["researcher"]).status_code == 200
 
-    # Hash de-identification mode + dataset listing + update field accept_suggestion + dictionary list
+    # Hash mode rejected + dataset listing + update field accept_suggestion + dictionary list
     up = c.post(
         "/api/v1/datasets/upload",
         headers=tokens["coordinator"],
-        data={"title": "Hashed Identifier Study"},
+        data={"title": "Identifier Drop Study"},
         files={"file": ("raw.csv", KISUMU_RAW_CSV, "text/csv")},
     )
     ds_id = up.json()["dataset_id"]
@@ -370,15 +370,23 @@ def test_governance_edge_cases_hash_deid_and_auth_endpoints(test_env, tokens):
     )
     assert upd.status_code == 200 and upd.json()["translation_accepted"] is True
 
+    # Hash mode was removed: it is rejected up front and the dataset stays Checked (not ProcessFailed)
     proc_hash = c.post(
         f"/api/v1/datasets/{ds_id}/process",
         headers=tokens["coordinator"],
         json={"identifier_mode": "hash"},
     )
-    assert proc_hash.status_code == 200
-    hashed_csv = test_env["storage"].get(proc_hash.json()["analysis_object_id"]).decode("utf-8")
-    assert "Wanjiku Oloo" not in hashed_csv
-    assert "participant_name" in hashed_csv.splitlines()[0]  # hashed pseudonym kept instead of dropped
+    assert proc_hash.status_code == 422
+    assert c.get(f"/api/v1/datasets/{ds_id}", headers=tokens["coordinator"]).json()["status"] == "Checked"
+    proc_drop = c.post(
+        f"/api/v1/datasets/{ds_id}/process",
+        headers=tokens["coordinator"],
+        json={"identifier_mode": "drop"},
+    )
+    assert proc_drop.status_code == 200
+    dropped_csv = test_env["storage"].get(proc_drop.json()["analysis_object_id"]).decode("utf-8")
+    assert "Wanjiku Oloo" not in dropped_csv
+    assert "participant_name" not in dropped_csv.splitlines()[0]  # identifier column dropped
 
     # Project listing, detail, member authorization, duplicate DAR -> 409, deny DAR -> Denied, re-review -> 409
     proj = c.post("/api/v1/projects", headers=tokens["researcher"], json={"title": "P2"})

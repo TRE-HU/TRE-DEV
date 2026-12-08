@@ -60,7 +60,6 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
     max_explore_rows: int = 500
     default_min_cohort_size: int = 1
-    deid_hash_salt: str = "ghtre-deid"
     translation_api_url: str = "https://api.mymemory.translated.net/get"
     rate_limit_enabled: bool = True
     rate_limit_window_seconds: int = 60

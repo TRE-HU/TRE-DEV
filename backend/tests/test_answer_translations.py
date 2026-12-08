@@ -341,16 +341,15 @@ def test_option_b_import_preserves_existing_definitions_and_dict_keeps_suggestio
     assert on_art["translation_accepted"] is False
 
 
-def test_deidentify_csv_bytes_configurable_salt_and_keep_override():
+def test_deidentify_csv_bytes_rejects_hash_mode_and_keep_override():
     field = SimpleNamespace(field_name="patient_id", is_identifier=True, data_type="string")
     on_art = SimpleNamespace(field_name="on_art", is_identifier=False, data_type="boolean")
     raw = b"patient_id,on_art\nP-1,Ndiyo\n"
-    out_a, _, _ = deidentify_csv_bytes(raw, [field, on_art], identifier_mode="hash", salt="salt-a")
-    out_b, _, _ = deidentify_csv_bytes(raw, [field, on_art], identifier_mode="hash", salt="salt-b")
-    assert out_a != out_b
-    assert transform_column_values(["P-1"], is_identifier=True, mode="hash", salt="salt-a") != transform_column_values(
-        ["P-1"], is_identifier=True, mode="hash", salt="salt-b"
-    )
+    # Hash mode was removed; identifier columns are always dropped
+    with pytest.raises(DomainValidationError):
+        deidentify_csv_bytes(raw, [field, on_art], identifier_mode="hash")
+    with pytest.raises(DomainValidationError):
+        transform_column_values(["P-1"], is_identifier=True, mode="hash")
     # Keep override bypasses built-in Ndiyo -> Yes normalization
     out_keep, _, _ = deidentify_csv_bytes(
         raw,

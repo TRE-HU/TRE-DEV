@@ -24,10 +24,11 @@ def test_s2_ut_01_and_02_local_term_validation():
 
 
 def test_s2_ut_03_and_04_deidentify_transform_branches():
-    """S2-UT-03 (isIdentifier=TRUE -> dropped/hashed) & S2-UT-04 (isIdentifier=FALSE -> preserved)."""
+    """S2-UT-03 (isIdentifier=TRUE -> dropped) & S2-UT-04 (isIdentifier=FALSE -> preserved)."""
     assert transform_column_values(["Alice", "Bob"], is_identifier=True, mode="drop") is None
-    hashed = transform_column_values(["Alice", "Bob"], is_identifier=True, mode="hash")
-    assert hashed is not None and "Alice" not in hashed and len(hashed[0]) == 16
+    # Hash mode was removed: a salted hash of a name or phone number can be reversed by guessing.
+    with pytest.raises(DomainValidationError):
+        transform_column_values(["Alice", "Bob"], is_identifier=True, mode="hash")
     kept = transform_column_values(["10", "20"], is_identifier=False)
     assert kept == ["10", "20"]
 

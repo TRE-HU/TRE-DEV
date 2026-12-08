@@ -113,6 +113,7 @@ class DatasetDetailOut(DatasetSummaryOut):
 
 
 class ProcessDatasetRequest(BaseModel):
+    # Only "drop" is accepted; identifier columns are always removed (hash mode was removed).
     identifier_mode: str = "drop"
     # Note: client-supplied object IDs are intentionally ignored by the server (A08 integrity)
 

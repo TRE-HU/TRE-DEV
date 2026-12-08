@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import re
@@ -95,24 +94,34 @@ def phq9_severity(total: int) -> str:
     return "Severe"
 
 
+SUPPORTED_IDENTIFIER_MODES: set[str] = {"drop"}
+
+
+def validate_identifier_mode(mode: str | None) -> str:
+    """Only 'drop' is supported. Hashing was removed: a salted hash of a phone number or CCC
+    number can be reversed by hashing every possible value, so identifier columns are always dropped."""
+    norm = (mode or "drop").strip().lower()
+    if norm not in SUPPORTED_IDENTIFIER_MODES:
+        raise DomainValidationError(
+            f"Unsupported de-identification mode '{mode}'. Identifier columns are always dropped (mode 'drop')."
+        )
+    return norm
+
+
 def transform_column_values(
     values: list[str],
     *,
     is_identifier: bool,
     mode: str = "drop",
-    salt: str = "ghtre-deid",
 ) -> list[str] | None:
-    """Unit-testable UC-4 de-identification transform (S2-UT-03 / S2-UT-04)."""
+    """Unit-testable UC-4 de-identification transform (S2-UT-03 / S2-UT-04).
+
+    Non-identifier values pass through unchanged; identifier columns are dropped (returns None).
+    """
+    validate_identifier_mode(mode)
     if not is_identifier:
         return list(values)
-    if mode == "drop":
-        return None
-    if mode == "hash":
-        return [
-            hashlib.sha256(f"{salt}:{v}".encode("utf-8")).hexdigest()[:16] if v else ""
-            for v in values
-        ]
-    raise DomainValidationError(f"Unsupported de-identification mode: {mode}")
+    return None
 
 
 def _build_answer_override_map(
@@ -144,9 +153,12 @@ def deidentify_csv_bytes(
     *,
     identifier_mode: str = "drop",
     answer_translations: list[dict[str, Any]] | None = None,
-    salt: str = "ghtre-deid",
 ) -> tuple[bytes, list[str], int]:
-    """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count)."""
+    """Read raw CSV bytes and return (deidentified_csv_bytes, output_headers, row_count).
+
+    Every column marked is_identifier is dropped from the output.
+    """
+    validate_identifier_mode(identifier_mode)
     text = raw_bytes.decode("utf-8-sig")
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
@@ -158,7 +170,7 @@ def deidentify_csv_bytes(
 
     kept_headers: list[str] = []
     for col in reader.fieldnames:
-        if col in identifier_cols and identifier_mode == "drop":
+        if col in identifier_cols:
             continue
         kept_headers.append(col)
 
@@ -183,25 +195,21 @@ def deidentify_csv_bytes(
         out_row: dict[str, str] = {}
         for col in kept_headers:
             raw_val = row.get(col, "")
-            if col in identifier_cols:
-                hashed = transform_column_values([raw_val], is_identifier=True, mode="hash", salt=salt)
-                out_row[col] = hashed[0] if hashed else ""
+            trimmed = (raw_val or "").strip()
+            override = answer_overrides.get((col, trimmed))
+            if override == "Yes":
+                out_row[col] = "Yes"
+            elif override == "No":
+                out_row[col] = "No"
+            elif override == "Unknown":
+                out_row[col] = ""
+            elif override == "Keep":
+                out_row[col] = trimmed
             else:
-                trimmed = (raw_val or "").strip()
-                override = answer_overrides.get((col, trimmed))
-                if override == "Yes":
-                    out_row[col] = "Yes"
-                elif override == "No":
-                    out_row[col] = "No"
-                elif override == "Unknown":
-                    out_row[col] = ""
-                elif override == "Keep":
-                    out_row[col] = trimmed
-                else:
-                    dtype = def_map[col].data_type if col in def_map else "string"
-                    out_row[col] = _csv_safe_cell(normalize_cell(col, raw_val, dtype))
-                if override in {"Yes", "No", "Unknown", "Keep"}:
-                    out_row[col] = _csv_safe_cell(out_row[col])
+                dtype = def_map[col].data_type if col in def_map else "string"
+                out_row[col] = _csv_safe_cell(normalize_cell(col, raw_val, dtype))
+            if override in {"Yes", "No", "Unknown", "Keep"}:
+                out_row[col] = _csv_safe_cell(out_row[col])
 
         if has_vl:
             raw_vl = (row.get("viral_load_copies_ml") or "").strip()
@@ -253,6 +261,7 @@ class ProcessingService:
     ) -> Dataset:
         """A6 transition: Checked -> Processing -> AnalysisReady (or ProcessFailed). Never modifies originObjectId."""
         require_roles(principal, {UserRole.COORDINATOR, UserRole.ADMIN})
+        identifier_mode = validate_identifier_mode(identifier_mode)
 
         ds = db.get(Dataset, dataset_id)
         if ds is None:
@@ -294,7 +303,6 @@ class ProcessingService:
                 list(ds.fields),
                 identifier_mode=identifier_mode,
                 answer_translations=confirmed_translations,
-                salt=self.settings.deid_hash_salt,
             )
 
             # Write brand-new analysis object via Soft WORM put_new; originObjectId is never touched
