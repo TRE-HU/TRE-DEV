@@ -142,6 +142,23 @@ class GovernanceService:
             raise ForbiddenError("Contributor role cannot interactively access workspace contents")
         return project
 
+    def assert_project_data_access(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+    ) -> Project:
+        """Explore, charts and downloads (UC-8 to UC-10): project members only.
+
+        Data custodians decide who gets access (UC-7) and never open project data themselves, even if
+        added to a project as a member. They keep request details, metadata, the dictionary and audit logs.
+        """
+        if principal.role == UserRole.CUSTODIAN:
+            raise ForbiddenError(
+                "Data custodians review access requests and cannot open project data (Explore, charts or downloads)"
+            )
+        return self.assert_project_member(db, principal, project_id)
+
     def list_projects(self, db: Session, principal: AuthenticatedPrincipal) -> list[Project]:
         if principal.role in {UserRole.ADMIN, UserRole.CUSTODIAN}:
             stmt = select(Project).order_by(desc(Project.created_at))
@@ -179,6 +196,7 @@ class GovernanceService:
             raise NotFoundError(f"User '{user_id}' not found")
 
         existing = self._get_membership(db, project_id, user_id)
+        previous_role = existing.workspace_role if existing is not None else None
         if existing is None:
             existing = ProjectMember(project_id=project_id, user_id=user_id, workspace_role=workspace_role)
             db.add(existing)
@@ -194,9 +212,66 @@ class GovernanceService:
             resource_id=project_id,
             details={"target_user_id": user_id, "workspace_role": workspace_role},
         )
+
+        # PP-4: access is approved per project, so a new member inherits it. Tell the approving custodian.
+        gains_data_access = workspace_role != WorkspaceRole.CONTRIBUTOR.value and previous_role in {
+            None,
+            WorkspaceRole.CONTRIBUTOR.value,
+        }
+        if gains_data_access:
+            self._notify_custodians_of_new_member(
+                db, principal, project=project, member=target_user, workspace_role=workspace_role
+            )
+
         db.commit()
         db.refresh(existing)
         return existing
+
+    def _notify_custodians_of_new_member(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        *,
+        project: Project,
+        member: User,
+        workspace_role: str,
+    ) -> None:
+        """Notify each custodian who approved a still-active request on this project, and audit it."""
+        approved = list(
+            db.scalars(
+                select(AccessRequest).where(
+                    AccessRequest.project_id == project.project_id,
+                    AccessRequest.status == AccessRequestStatus.APPROVED.value,
+                )
+            ).all()
+        )
+        if not approved:
+            return
+
+        reviewer_ids = sorted({r.reviewed_by for r in approved if r.reviewed_by})
+        dataset_ids = sorted({r.dataset_id for r in approved})
+        message = (
+            f"{member.name} joined project '{project.title}' as {workspace_role}, added by "
+            f"{principal.name}. They can now use the {len(dataset_ids)} dataset(s) you approved for this project."
+        )
+        for reviewer_id in reviewer_ids:
+            self.notifications.notify(db, reviewer_id, "member_added_to_approved_project", message)
+
+        AuditService.record(
+            db,
+            action="member_added_to_approved_project",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="project",
+            resource_id=project.project_id,
+            details={
+                "member_user_id": member.user_id,
+                "workspace_role": workspace_role,
+                "dataset_ids": dataset_ids,
+                "approved_request_ids": sorted(r.request_id for r in approved),
+                "notified_user_ids": reviewer_ids,
+            },
+        )
 
     # ---------- Data Access Requests (DAR) ----------
 
