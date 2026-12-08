@@ -9,7 +9,7 @@ import { errorMessage, PageTitle, State, Status, useResource } from './ui'
 
 export function GovernedDownload() {
   const scope = useScope()
-  return <section className="workspace" data-screen="S-12">
+  return <section className="workspace researcher-surface researcher-download" data-screen="S-12">
     <PageTitle title="Governed download" icon={<Download size={21} />} />
     {!scope.data ? <State loading={scope.pending} error={scope.error} retry={scope.retry} /> :
       <DownloadOptions key={scope.projectId + ':' + scope.datasetId} project={scope.projectId} dataset={scope.datasetId} title={scope.data.title}
@@ -85,19 +85,21 @@ function DownloadOptions({ project, dataset, title, mayRequest }: { project: str
         <div><dt>Project access</dt><dd><Status value={info.accessStatus} /></dd></div>
         <div><dt>Download eligibility</dt><dd>{denied ? 'Unavailable' : api.capabilities?.directDownloadGate ? 'Grant on file' : 'Eligible'}</dd></div>
       </dl>
-      <p>{(import.meta.env.DEV && api.demo) ? 'Demo mode checks the prepared synthetic source and records simulated activity. It issues no file or server audit receipt.' :
+      <p className="download-policy">{(import.meta.env.DEV && api.demo) ? 'Demo mode checks the prepared synthetic source and records simulated activity. It issues no file or server audit receipt.' :
         'The TRE checks approval and eligibility when you request the prepared analysis file. The service records successful exports.'}</p>
       {denied && <p role="alert" className="field-error">{error ? errorMessage(error) : (info.reasonCode ?? 'Project-scoped approval is required.') + '. No file was issued.'}</p>}
       {error != null && !denied && <p role="alert" className="field-error">{errorMessage(error)}</p>}
       {success && <p role="status" className="success">{success}</p>}
       {simulatedRows !== undefined && <p>{simulatedRows} prepared synthetic records were eligible.</p>}
       {receipt && <p>Audit receipt <AuditReference key={receipt} reference={receipt} /></p>}
-      <div className="actions">
+      <div className="actions download-actions">
         <button className="primary" disabled={busy || denied} onClick={download}><Download size={15} /> {busy ? 'Requesting…' : (import.meta.env.DEV && api.demo) ? 'Simulate download' : 'Download analysis file'}</button>
         {denied && <Link className="button" to={mayRequest ? path + '/request' : projectUrl(project) + '/requests'}>{mayRequest ? 'Request access' : 'View access requests'}</Link>}
+      </div>
+      <nav className="actions download-support" aria-label="Download context">
         <Link className="button" to={path}>Dataset details</Link>
         <Link className="button" to="/activity/downloads">Download history</Link>
-      </div>
+      </nav>
     </div>
   </section>
 }

@@ -222,7 +222,7 @@ function RoleRoute({ role }: { role: Role }) {
 
 function IntegrationHome({ role }: { role: Exclude<Role, 'Researcher'> }) {
   const coordinator = role === 'Coordinator'
-  return <section className="workspace">
+  return <section className="workspace operations-workspace operations-home">
     <PageTitle title={workspaces[role].title} icon={<FolderKanban size={21} />} />
     <section className="panel integration-workflows">
       <h2>{coordinator ? 'Dataset intake' : 'Dataset access review'}</h2>
@@ -296,7 +296,7 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
     : location.pathname === href || (label === 'Datasets' && location.pathname === dataset)
       || (label === 'Discover datasets' && location.pathname.startsWith('/discover/'))
 
-  return <>
+  return <div className="authenticated">
     <a className="skip" href="#workspace">Skip to workspace</a>
     <header className="global" onKeyDown={event => {
       if (event.key !== 'Escape' || !popup) return
@@ -307,11 +307,12 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPopup(undefined) }}>
       <Link to="/" className="brand-link"><Brand /></Link>
       <span className="workspace-name"><FolderKanban size={16} /><span><small>{project ? 'Project workspace' : 'Workspace'}{project && projectOwned && ' · Project owner'}</small><strong>{(project && contextName) || workspace.title}</strong></span></span>
+      {(import.meta.env.DEV && api.demo) && <span className="demo-badge">Demo · Synthetic data</span>}
       <div className="global-actions">
-        {(import.meta.env.DEV && api.demo) && <span className="demo-badge">Demo · Synthetic data</span>}
         {researcher && <button ref={alertTrigger} aria-label="Notifications" aria-expanded={popup === 'alerts'} onClick={() => setPopup(popup === 'alerts' ? undefined : 'alerts')}><Bell size={17} /></button>}
         <button ref={accountTrigger} className="account" aria-expanded={popup === 'account'} onClick={() => setPopup(popup === 'account' ? undefined : 'account')}>
-          <span className="avatar" aria-hidden="true">{user.displayName.split(/\s+/).slice(-2).map(word => word[0]).join('')}</span><span>{user.displayName}<small>{workspace.label}</small></span><ChevronDown size={13} />
+          <span className="avatar" aria-hidden="true">{user.displayName.split(/\s+/).slice(-2).map(word => word[0]).join('')}</span>
+          <span className="account-identity"><strong>{user.displayName}</strong><small>{workspace.label}</small></span><ChevronDown size={13} />
         </button>
       </div>
       {popup === 'alerts' && <section className="popover" aria-label="Notifications"><h2>Notifications</h2>
@@ -335,7 +336,7 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
         ? <Link key={label} to={href} aria-current={isActive(label, href) ? 'page' : undefined} onClick={() => setPopup(undefined)}><Icon size={15} />{label}</Link>
         : <span key={label} aria-disabled="true" title={activeProject ? 'Choose a dataset' : 'Choose a project'}><Icon size={15} />{label}</span>)}
     </nav>
-    <nav className="tabs" aria-label="Workspace tabs">
+    <nav className="tabs workspace-tabs" aria-label="Workspace tabs">
       <NavLink end to="/"><House size={13} /> Home</NavLink>
       {researcher && <NavLink end to="/projects"><FolderKanban size={13} /> Projects</NavLink>}
       {researcher && location.pathname.startsWith('/discover') && <NavLink to="/discover"><Database size={13} /> Discovery</NavLink>}
@@ -356,7 +357,7 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
       {error !== undefined && <State error={error} />}
       <Outlet context={context} />
     </main>
-  </>
+  </div>
 }
 
 export function useScope() {

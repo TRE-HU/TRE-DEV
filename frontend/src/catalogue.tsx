@@ -12,17 +12,20 @@ export function Home() {
   const load = useCallback((signal: AbortSignal) => api.projects(signal), [api])
   const projects = useResource(load, String(changed))
   useEffect(() => { if (projects.error) onError(projects.error) }, [projects.error, onError])
-  return <section className="workspace">
+  return <section className="workspace researcher-surface researcher-home">
     <PageTitle title="Research workspace" icon={<FolderKanban size={21} />} />
     <div className="home-layout">
-      <section className="panel home-projects"><h2><FolderKanban size={16} /> Research projects</h2>
+      <section className="panel home-projects">
+        <header className="researcher-home-heading">
+          <h2><FolderKanban size={16} aria-hidden="true" /> Research projects</h2>
+          <Link className="button primary" to="/projects">Open projects <ArrowRight size={14} /></Link>
+        </header>
         {projects.pending || projects.error ? <State loading={projects.pending} error={projects.error} retry={projects.retry} />
           : projects.data?.length ? <ul>{projects.data.slice(0, 5).map(item => <li key={item.projectId}>
             <div><Link className="item-link" to={projectUrl(item.projectId) + '/datasets'}>{item.title}</Link>
               {item.description && <p>{item.description}</p>}</div>
             <Link className="button" to={projectUrl(item.projectId) + '/datasets'} aria-label={'Browse datasets for ' + item.title}><Database size={15} /> Datasets <ArrowRight size={14} /></Link>
           </li>)}</ul> : <State>Your research projects will appear here.</State>}
-        <div className="panel-body"><Link className="button primary" to="/projects">Open projects <ArrowRight size={14} /></Link></div>
       </section>
       <section className="panel welcome"><h2><Database size={16} /> Dataset access</h2>
         <p>Review study metadata, request project access, and explore prepared analysis datasets.</p>
@@ -73,21 +76,27 @@ export function Projects() {
     finally { setBusy(false) }
   }
 
-  return <section className="workspace" data-screen="S-07">
+  return <section className="workspace researcher-surface" data-screen="S-07">
     <PageTitle title="My projects" icon={<FolderKanban size={21} />}>
-      <button className="primary" onClick={() => { setFailure(''); setCreating(!creating) }}><Plus size={15} /> New project</button>
+      <button className="primary" aria-expanded={creating} aria-controls={creating ? 'researcher-create-project' : undefined}
+        onClick={() => { setFailure(''); setCreating(!creating) }}><Plus size={15} /> New project</button>
     </PageTitle>
-    {creating && <form className="panel inline-form" aria-label="Create project" onSubmit={create}>
-      <label>Project name<input value={title} onChange={event => setTitle(event.target.value)} /></label>
-      <label>Description <input value={description} onChange={event => setDescription(event.target.value)} /></label>
-      <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
-      <button type="button" onClick={() => setCreating(false)}>Cancel</button>
-      {failure && <span className="field-error" role="alert">{failure}</span>}
+    {creating && <form id="researcher-create-project" className="panel researcher-create" aria-label="Create project" onSubmit={create}>
+      <h2>New research project</h2>
+      <div className="inline-form researcher-project-fields">
+        <label>Project name<input value={title} onChange={event => setTitle(event.target.value)} /></label>
+        <label>Description <input value={description} onChange={event => setDescription(event.target.value)} /></label>
+        <div className="actions">
+          <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
+          <button type="button" onClick={() => setCreating(false)}>Cancel</button>
+        </div>
+        {failure && <span className="field-error" role="alert">{failure}</span>}
+      </div>
     </form>}
-    <section className="panel catalogue">
+    <section className="panel catalogue researcher-catalogue">
       <div className="table-tools"><SearchBox text="Search projects" value={search} onChange={value => { setPage(1); setSearch(value) }} /></div>
       {resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-        <><table className="list-table"><thead><tr>
+        <><div className="table-scroll researcher-table project-table" tabIndex={0} role="region" aria-label="Scrollable projects"><table className="list-table"><thead><tr>
           <SortHeader name="Project name" active={sort === 'title'} ascending={ascending} onClick={() => order('title')} />
           <th>Description</th><th>Project ownership</th>
           <SortHeader name="Created on" active={sort === 'createdAt'} ascending={ascending} onClick={() => order('createdAt')} />
@@ -98,7 +107,7 @@ export function Projects() {
             return <tr key={p.projectId}><td><Link className="item-link" to={path} onClick={() => select(p.projectId)}><FolderKanban size={15} />{p.title}</Link></td>
               <td>{p.description ?? '—'}</td><td>{ownsProject(p, user.userId) ? <Status value="Project owner" /> : '—'}</td><td>{p.createdAt}</td><td><RowActions label={p.title}><Link to={path} onClick={() => select(p.projectId)}>Open project</Link></RowActions></td></tr>
           })}
-        </tbody></table>
+        </tbody></table></div>
         {!filtered.length && <State>No projects match your search.</State>}
         <Pager total={filtered.length} page={activePage} pageSize={pageSize} onPage={setPage} /></>}
     </section>
@@ -132,7 +141,7 @@ export const canRequest = (item: Dataset) => ['Not requested', 'Denied'].include
 
 export function Catalogue() {
   const { projectId = '' } = useParams()
-  const { api, changed, select, onError } = useTre()
+  const { api, changed, select, onError, projectTitle } = useTre()
   const load = useCallback((signal: AbortSignal) => api.datasets(projectId, signal), [api, projectId])
   const resource = useResource(load, projectId + changed)
   const [search, setSearch] = useState('')
@@ -156,18 +165,18 @@ export function Catalogue() {
     setPage(1)
   }
 
-  return <section className="workspace">
+  return <section className="workspace researcher-surface">
     <PageTitle title="Project datasets" icon={<Database size={21} />}><Link className="button primary" to="/discover">Discover datasets</Link><Link className="button" to="/projects">Change project</Link></PageTitle>
-    <section className="panel catalogue dataset-catalogue">
+    <section className="panel catalogue dataset-catalogue researcher-catalogue">
       <div className="table-tools">
-        <h2><Table2 size={16} /> Project datasets</h2>
+        <h2><Table2 size={16} /> {projectTitle ?? 'Associated datasets'}</h2>
         <label className="inline-label">Status<select value={readiness} onChange={event => { setReadiness(event.target.value); setPage(1) }}>
           <option value="">All statuses</option>{[...new Set(records.map(item => item.readiness))].map(value => <option key={value} value={value}>{value === 'AnalysisReady' ? 'Analysis ready' : value}</option>)}
         </select></label>
         <SearchBox text="Search datasets" value={search} onChange={value => { setSearch(value); setPage(1) }} />
       </div>
       {resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-        <><table className="list-table"><colgroup><col className="dataset-name-col" /><col className="type-col" /><col /><col className="source-col" /><col className="state-col" /><col className="state-col" /><col className="created-col" /><col className="actions-col" /></colgroup><thead><tr>
+        <><div className="table-scroll researcher-table" tabIndex={0} role="region" aria-label="Scrollable associated datasets"><table className="list-table"><colgroup><col className="dataset-name-col" /><col className="type-col" /><col /><col className="source-col" /><col className="state-col" /><col className="state-col" /><col className="created-col" /><col className="actions-col" /></colgroup><thead><tr>
           <SortHeader name="Dataset name" active={sort === 'title'} ascending={ascending} onClick={() => order('title')} />
           <th>Type</th><th>Description</th><th>Source institution</th><th>Dataset status</th><th>Project access</th>
           <SortHeader name="Created on" active={sort === 'createdAt'} ascending={ascending} onClick={() => order('createdAt')} />
@@ -185,7 +194,7 @@ export function Catalogue() {
               </RowActions></td>
             </tr>
           })}
-        </tbody></table>
+        </tbody></table></div>
         {!filtered.length && <State>{records.length ? 'No datasets match your search.' : 'No associated datasets. Discover a dataset and submit a request for this project.'}</State>}
         <Pager total={filtered.length} page={activePage} pageSize={pageSize} onPage={setPage} /></>}
     </section>
@@ -195,7 +204,9 @@ export function Catalogue() {
 export function Dictionary({ fields, showClassification = false }: { fields: Field[]; showClassification?: boolean }) {
   const hasDetails = fields.some(field => field.allowedValues || field.missingValueHandling || field.localTerminology || field.translationStatus)
   if (!fields.length) return <State>No dictionary fields are available.</State>
-  return <div className="table-scroll"><table className="list-table dictionary"><thead><tr><th>Field</th><th>Type</th><th>Description</th>
+  return <div className="table-scroll" tabIndex={showClassification ? undefined : 0}
+    role={showClassification ? undefined : 'region'} aria-label={showClassification ? undefined : 'Scrollable data dictionary'}>
+    <table className="list-table dictionary"><thead><tr><th>Field</th><th>Type</th><th>Description</th>
     {hasDetails && <><th>Allowed values</th><th>Missing values</th><th>Local terminology</th></>}
     {showClassification && <th>Identifier</th>}<th>Accepted translation</th></tr></thead>
     <tbody>{fields.map(field => <tr key={field.fieldId}><td><strong>{field.label}</strong><small>{field.fieldId}</small></td>
@@ -216,14 +227,15 @@ export function DatasetMetadata() {
   useEffect(() => { if (fields.error) onError(fields.error) }, [fields.error, onError])
   if (!scope.data) return <State loading={scope.pending} error={scope.error} retry={scope.retry} />
   const item = scope.data
-  return <section className="workspace">
+  return <section className="workspace researcher-surface">
     <PageTitle title={item.title} icon={<Database size={21} />}>
       {canExplore(item) && <><Link className="button" to={path + '/download'}>Download options</Link>
         <Link className="button primary" to={path + '/analysis'}><Table2 size={15} /> Explore dataset</Link></>}
       {canRequest(item) && <Link className="button primary" to={path + '/request'}>Request access</Link>}
       {!canExplore(item) && !canRequest(item) && <Link className="button" to={projectUrl(projectId) + '/requests'}>View access requests</Link>}
     </PageTitle>
-    <div className="metadata">
+    <div className="metadata researcher-metadata">
+      <div className="researcher-metadata-main">
       <section className="panel"><h2>Dataset description</h2><div className="panel-body"><p>{item.description}</p>
         {!!item.localTerms?.length && <><h3>Local terminology</h3><dl>{item.localTerms.map(term => <div key={term.term}><dt>{term.term}</dt><dd>{term.definition}</dd></div>)}</dl></>}
       </div></section>
@@ -233,6 +245,7 @@ export function DatasetMetadata() {
         {item.createdAt && <div><dt>Created on</dt><dd>{item.createdAt}</dd></div>}
         {!item.sourceInstitution && !item.contributor && !item.createdAt && <div><dd>No attribution available.</dd></div>}
       </dl></div></section>
+      </div>
       <section className="panel"><h2>Access and versioning</h2><div className="panel-body"><dl>
         <div><dt>Processing status</dt><dd><Status value={item.readiness} /></dd></div>
         <div><dt>Project access</dt><dd><Status value={item.accessStatus} /></dd></div>
@@ -250,7 +263,7 @@ export function AccessRequest() {
   const { api, onError, refresh, projectTitle } = useTre()
   const scope = useScope()
   const navigate = useNavigate()
-  return <section className="workspace" data-screen="S-08">
+  return <section className="workspace researcher-surface researcher-request" data-screen="S-08">
     <PageTitle title="Request project access" icon={<ListChecks size={21} />} />
     {!scope.data ? <State loading={scope.pending} error={scope.error} retry={scope.retry} /> :
       <RequestForm key={scope.projectId + ':' + scope.datasetId} item={scope.data} projectTitle={projectTitle} demo={(import.meta.env.DEV && api.demo)} cancel={datasetUrl(scope.projectId, scope.datasetId)}
@@ -292,7 +305,7 @@ function RequestForm({ item, projectTitle, demo, cancel, submit, onError }: {
       <div><dt>Dataset</dt><dd>{item.title}</dd></div>
       <div><dt>Project access</dt><dd><Status value={item.accessStatus} /></dd></div>
     </dl>
-    {!canRequest(item) ? <div className="panel-body"><Link className="button" to={cancel}>Return to dataset details</Link></div> : <div className="panel-body">
+    {!canRequest(item) ? <div className="panel-body"><Link className="button" to={cancel}>Return to dataset details</Link></div> : <div className="panel-body request-fields">
     {demo && <p className="form-note">Demo requests and access decisions are simulated.</p>}
     <label>Research purpose <span aria-hidden="true">*</span>
       <textarea required value={purpose} onChange={event => setPurpose(event.target.value)} aria-invalid={invalidPurpose} aria-describedby={invalidPurpose ? 'purpose-error' : undefined} />
@@ -309,24 +322,26 @@ function RequestForm({ item, projectTitle, demo, cancel, submit, onError }: {
 
 export function Requests() {
   const { projectId = '' } = useParams()
-  const { api, changed, onError } = useTre()
+  const { api, changed, onError, projectTitle } = useTre()
   const load = useCallback(async (signal: AbortSignal) => {
     const [requests, catalogue] = await Promise.all([api.requests(projectId, signal), api.datasets(projectId, signal)])
     return { requests, catalogue }
   }, [api, projectId])
   const resource = useResource(load, projectId + changed)
   useEffect(() => { if (resource.error) onError(resource.error) }, [resource.error, onError])
-  return <section className="workspace">
+  return <section className="workspace researcher-surface">
     <PageTitle title="Access requests" icon={<ListChecks size={21} />}><Link className="button" to="/activity">My access and activity</Link><button onClick={resource.retry}>Refresh status</button></PageTitle>
+    {projectTitle && <p className="researcher-project-context"><FolderKanban size={16} aria-hidden="true" /> {projectTitle}</p>}
     {(import.meta.env.DEV && api.demo) && <p className="scope-note">Demo decisions and notifications are simulated. Refresh status after submitting a request.</p>}
     <section className="panel">
       {resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-        resource.data?.requests.length ? <table className="list-table"><thead><tr><th>Dataset</th><th>Purpose</th><th>Expected benefit</th><th>Status</th><th>Submitted</th><th>Decision</th></tr></thead>
+        resource.data?.requests.length ? <div className="table-scroll researcher-table request-table" tabIndex={0} role="region" aria-label="Scrollable access requests">
+        <table className="list-table"><thead><tr><th>Dataset</th><th>Purpose</th><th>Expected benefit</th><th>Status</th><th>Submitted</th><th>Decision</th></tr></thead>
           <tbody>{resource.data.requests.map(request => <tr key={request.requestId}>
             <td><Link to={datasetUrl(projectId, request.datasetId)}>{resource.data?.catalogue.find(item => item.datasetId === request.datasetId)?.title ?? 'Dataset details'}</Link></td>
             <td>{request.purpose}</td><td>{request.benefit}</td><td><Status value={request.status} /></td><td>{request.submittedAt ?? '—'}</td>
             <td>{request.visibleReason ?? request.decidedAt ?? '—'}{request.visibleReason && request.decidedAt && <small>{request.decidedAt}</small>}</td>
-          </tr>)}</tbody></table> : <State>No access requests for this project.</State>}
+          </tr>)}</tbody></table></div> : <State>No access requests for this project.</State>}
     </section>
   </section>
 }
@@ -342,23 +357,26 @@ export function ProjectWorkspace({ section }: { section: 'overview' | 'analysis'
   useEffect(() => { if (resource.error) onError(resource.error) }, [resource.error, onError])
   if (!resource.data) return <State loading={resource.pending} error={resource.error} retry={resource.retry} />
   const eligible = resource.data.datasets.filter(canExplore)
-  return <section className="workspace">
+  return <section className={section === 'activity' ? 'workspace researcher-surface researcher-activity' : 'workspace researcher-surface'}>
     <PageTitle title={section === 'overview' ? resource.data.project?.title ?? 'Project overview' : section === 'analysis' ? 'Project analysis' : 'Project activity'}
       icon={<FolderKanban size={21} />}><Link className="button" to="/discover">Discover datasets</Link></PageTitle>
-    {section === 'overview' && <section className="panel"><h2>Project overview</h2><div className="panel-body">
+    {section !== 'overview' && resource.data.project && <p className="researcher-project-context"><FolderKanban size={16} aria-hidden="true" /> {resource.data.project.title}</p>}
+    {section === 'overview' && <section className="panel researcher-overview"><h2>Project overview</h2><div className="panel-body">
       {resource.data.project?.description && <p>{resource.data.project.description}</p>}
-      <dl className="account-summary">
+      <dl className="researcher-project-summary">
         <div><dt>Associated datasets</dt><dd>{resource.data.datasets.length}</dd></div>
         <div><dt>Approved dataset grants</dt><dd>{resource.data.datasets.filter(dataset => dataset.accessStatus === 'Approved').length}</dd></div>
         <div><dt>Approved and analysis ready</dt><dd>{eligible.length}</dd></div>
       </dl>
     </div></section>}
-    {section === 'analysis' && <section className="panel"><h2>Approved analysis datasets</h2>
-      {eligible.length ? <div className="table-scroll"><table className="list-table"><thead><tr><th>Dataset</th><th>Actions</th></tr></thead>
-        <tbody>{eligible.map(item => <tr key={item.datasetId}><td>{item.title}</td><td>
-          <Link className="button" to={datasetUrl(projectId, item.datasetId) + '/analysis'}>Explore dataset</Link>{' '}
+    {section === 'analysis' && <section className="panel researcher-analysis-list"><h2>Approved analysis datasets</h2>
+      {eligible.length ? <ul>{eligible.map(item => <li key={item.datasetId}>
+        <div className="researcher-analysis-entry"><strong>{item.title}</strong><Status value={item.readiness} /></div>
+        <div className="actions">
+          <Link className="button primary" to={datasetUrl(projectId, item.datasetId) + '/analysis'}>Explore dataset</Link>
           <Link className="button" to={datasetUrl(projectId, item.datasetId) + '/analysis?tab=charts'}>Create chart</Link>
-        </td></tr>)}</tbody></table></div> : <State>No approved, analysis-ready datasets in this project.</State>}
+        </div>
+      </li>)}</ul> : <State>No approved, analysis-ready datasets in this project.</State>}
     </section>}
     {section === 'activity' && <ActivityTable key={projectId} kind="project" id={projectId} />}
   </section>
@@ -396,9 +414,9 @@ export function DiscoverDatasets() {
     { key: 'type', label: 'Dataset type', value: type, change: setType, choices: server.data?.facets?.fileTypes ?? items.flatMap(item => item.fileType ?? []) },
     { key: 'readiness', label: 'Analysis readiness', value: status, change: setStatus, choices: server.data?.facets?.readiness ?? items.map(item => item.readiness) },
   ]
-  return <section className="workspace">
+  return <section className="workspace researcher-surface">
     <PageTitle title="Discover datasets" icon={<Database size={21} />}><Link className="button" to="/projects">My projects</Link></PageTitle>
-    <section className="panel catalogue dataset-catalogue"><h2>Platform catalogue</h2>
+    <section className="panel catalogue dataset-catalogue researcher-catalogue"><h2>Platform catalogue</h2>
       <div className="table-tools discovery-tools">
         <SearchBox text="Search catalogue" value={search} onChange={value => { setSearch(value); setPage(1) }} />
         {filters.filter(filter => filter.choices.length || filter.value).map(filter => <label key={filter.key}>{filter.label}
@@ -412,7 +430,7 @@ export function DiscoverDatasets() {
         <button onClick={() => { setSearch(''); setSource(''); setStatus(''); setType(''); setPage(1) }}>Clear search</button>
       </div>
       {resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-        <>{matching.length ? <div className="table-scroll"><table className="list-table">
+        <>{matching.length ? <div className="table-scroll researcher-table" tabIndex={0} role="region" aria-label="Scrollable platform catalogue"><table className="list-table">
           <thead><tr><th>Dataset</th><th>Description</th><th>Source institution</th><th>Type</th><th>Readiness</th><th>Version</th><th>Access</th></tr></thead>
           <tbody>{matching.map(item => <tr key={item.datasetId}>
             <td><Link className="item-link" to={discoveryUrl(item.datasetId)}><Database size={15} />{item.title}</Link></td>
@@ -434,12 +452,13 @@ export function DiscoveryDetail({ requesting = false }: { requesting?: boolean }
   if (!resource.data) return <State loading={resource.pending} error={resource.error} retry={resource.retry} />
   const item = resource.data
   if (requesting) return <DiscoveryRequest key={item.datasetId} item={item} />
-  return <section className="workspace">
+  return <section className="workspace researcher-surface">
     <PageTitle title={item.title} icon={<Database size={21} />}>
       <Link className="button" to="/discover">Back to discovery</Link>
       <Link className="button primary" to={discoveryUrl(item.datasetId) + '/request'}>Request access</Link>
     </PageTitle>
-    <div className="metadata">
+    <div className="metadata researcher-metadata">
+      <div className="researcher-metadata-main">
       <section className="panel"><h2>Dataset description</h2><div className="panel-body">
         <p>{item.description || 'No description provided.'}</p>
         {!!item.localTerms?.length && <dl>{item.localTerms.map(term => <div key={term.term}><dt>{term.term}</dt><dd>{term.definition}</dd></div>)}</dl>}
@@ -450,6 +469,7 @@ export function DiscoveryDetail({ requesting = false }: { requesting?: boolean }
         {item.createdAt && <div><dt>Created on</dt><dd>{item.createdAt}</dd></div>}
         {item.version && <div><dt>Version</dt><dd>{item.version}</dd></div>}
       </dl>{item.provenance && <ProvenanceDetails value={item.provenance} />}</div></section>
+      </div>
       <section className="panel"><h2>Access and readiness</h2><div className="panel-body">
         <p>Controlled access. Request approval for a specific project before opening analysis data.</p>
         <Status value={item.readiness} />{item.restrictions && <p>{item.restrictions}</p>}
@@ -489,13 +509,17 @@ function DiscoveryRequest({ item }: { item: DiscoveryDataset }) {
     } catch (error) { setError(errorMessage(error)); onError(error) }
     finally { setBusy(false) }
   }
-  return <section className="workspace" data-screen="S-08">
+  return <section className="workspace researcher-surface researcher-request" data-screen="S-08">
     <PageTitle title="Request project access" icon={<ListChecks size={21} />}><Link className="button" to={path}>Dataset metadata</Link></PageTitle>
-    <section className="panel workflow-form"><h2>Select a research project</h2><div className="panel-body">
+    {!activeProject && <p className="researcher-project-context"><Database size={16} aria-hidden="true" /> {item.title}</p>}
+    <section className="panel workflow-form researcher-project-picker"><h2>Select a research project</h2><div className="panel-body">
       {projects.pending || projects.error ? <State loading={projects.pending} error={projects.error} retry={projects.retry} /> : <div className="actions">
-        <label>Research project<select value={activeProject?.projectId ?? ''} onChange={event => setSelected(event.target.value)}>
-          <option value="">Select a project</option>{projects.data?.map(entry => <option value={entry.projectId} key={entry.projectId}>{entry.title}</option>)}
-        </select></label>
+        <div className="researcher-project-choice">
+          <label htmlFor="discovery-request-project">Research project</label>
+          <select id="discovery-request-project" value={activeProject?.projectId ?? ''} onChange={event => setSelected(event.target.value)}>
+            <option value="">Select a project</option>{projects.data?.map(entry => <option value={entry.projectId} key={entry.projectId}>{entry.title}</option>)}
+          </select>
+        </div>
         <button onClick={() => { setCreating(!creating); setError('') }}>{creating ? 'Cancel new project' : 'New project'}</button>
       </div>}
       {creating && <form className="account-form" aria-label="Create project" onSubmit={create}>

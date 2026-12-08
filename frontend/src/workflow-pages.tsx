@@ -124,9 +124,10 @@ export function UploadDataset() {
   }
   const options = !!api.workflows.saveAnswers || !!api.workflows.importTerms
 
-  return <section className="workspace" data-screen="S-03">
+  return <section className="workspace operations-workspace operations-upload" data-screen="S-03">
     <PageTitle title="Upload dataset" icon={<Upload size={20} />}><Link className="button" to="/coordinator/datasets">My datasets</Link></PageTitle>
     <form className="panel workflow-form" onSubmit={submit}><h2>Study dataset</h2><div className="panel-body">
+      <div className="upload-setup">
       <div className="file-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
         event.preventDefault()
         if (busy) return
@@ -158,6 +159,7 @@ export function UploadDataset() {
           }} /> This file contains synthetic data only</label>
           <p>Demo files are inspected locally. Use fictional data only. No file is transferred.</p></>}
       </fieldset>
+      </div>
       {options && <fieldset className="upload-options" disabled={!!busy}><legend>Upload options</legend>
         {api.workflows.saveAnswers && <div className="upload-option">
           <h3>Option A · Translate answers to English</h3>
@@ -183,7 +185,7 @@ export function UploadDataset() {
       {report && <CheckReport report={report} title="Preliminary file checks" />}
       {error && <p role="alert" data-screen={conflict ? 'S-03e' : undefined} className="field-error">{error}</p>}
       {busy && <State loading />}
-      <div className="actions">
+      <div className="actions upload-actions">
         {import.meta.env.DEV && api.demo && <button type="button" disabled={!!busy || !file} onClick={() => void preliminary()}>Check selected file</button>}
         <button className="primary" disabled={!!busy}>{busy === 'uploading' ? 'Uploading…' : 'Upload dataset'}</button>
       </div>
@@ -206,7 +208,7 @@ export function CoordinatorDatasets() {
     .sort((a, b) => sort === 'title' ? (a.title ?? a.filename).localeCompare(b.title ?? b.filename)
       : (b.provenance?.uploadedAt ?? '').localeCompare(a.provenance?.uploadedAt ?? ''))
   const activePage = Math.min(page, Math.max(1, Math.ceil(matching.length / 10)))
-  return <section className="workspace">
+  return <section className="workspace operations-workspace operations-datasets">
     <PageTitle title="My datasets" icon={<Database size={20} />}><Link className="button primary" to="/coordinator/uploads/new">Upload dataset</Link></PageTitle>
     <section className="panel"><h2>Contributed datasets{resource.data && ' · ' + items.length}</h2>
       <div className="table-tools discovery-tools">
@@ -220,11 +222,11 @@ export function CoordinatorDatasets() {
         <button onClick={() => { setSearch(''); setStatus(''); setPage(1) }}>Clear search</button>
       </div>
       {resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-        matching.length ? <><div className="table-scroll"><table className="list-table"><thead><tr><th>Dataset</th><th>Filename</th><th>Institution</th>
+        matching.length ? <><div className="table-scroll operations-table" tabIndex={0} role="region" aria-label="Scrollable contributed datasets"><table className="list-table"><thead><tr><th>Dataset</th><th>Filename</th><th>Institution</th>
           <th>Status</th><th>Uploaded</th><th>Actions</th></tr></thead><tbody>{matching.slice((activePage - 1) * 10, activePage * 10).map(item => <tr key={item.datasetId}>
-            <td><Link to={intakeUrl(item.datasetId, 'check')}>{item.title ?? item.filename}</Link></td><td>{item.filename}</td>
+            <td><Link className="item-link" to={intakeUrl(item.datasetId, 'check')}>{item.title ?? item.filename}</Link></td><td>{item.filename}</td>
             <td>{item.sourceInstitution ?? '—'}</td><td><Status value={item.status} /></td><td>{item.provenance?.uploadedAt ?? '—'}</td>
-            <td><Link to={intakeUrl(item.datasetId, 'prepare')}>Preparation</Link>{' · '}<Link to={intakeUrl(item.datasetId, 'activity')}>Activity</Link></td>
+            <td><div className="actions"><Link to={intakeUrl(item.datasetId, 'prepare')}>Preparation</Link><Link to={intakeUrl(item.datasetId, 'activity')}>Activity</Link></div></td>
           </tr>)}</tbody></table></div><Pager total={matching.length} page={activePage} pageSize={10} onPage={setPage} /></>
           : <State>{items.length ? 'No datasets match your search.' : <>No contributed datasets. <Link to="/coordinator/uploads/new">Upload a CSV to get started.</Link></>}</State>}
     </section>
@@ -233,16 +235,22 @@ export function CoordinatorDatasets() {
 
 function CheckReport({ report, title }: { report: StructuralReport; title: string }) {
   return <section className="panel check-report"><h2>{title}</h2><div className="panel-body">
-    <p role="status">{report.errors.length ? 'Blocking issues found' : 'Structural checks passed'}</p>
+    <p className="operations-verdict" data-blocked={report.errors.length > 0} role="status">
+      {report.errors.length ? 'Blocking issues found' : 'Structural checks passed'}
+    </p>
+    {report.errors.length > 0 && <section className="operations-findings">
+      <h3>Blocking errors</h3><ul>{report.errors.map(issue => <li key={issue}>{issue}</li>)}</ul>
+      <p>Correct the CSV and submit it as a new upload. The previous original stays associated with its existing dataset record.</p>
+    </section>}
+    {report.warnings.length > 0 && <section className="operations-findings operations-warnings">
+      <h3>Warnings</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+    </section>}
     <dl className="account-summary">
       <div><dt>Detected shape</dt><dd>{report.rowCount} rows × {report.columnCount} columns</dd></div>
       {report.malformedCount !== undefined && <div><dt>Malformed rows</dt><dd>{report.malformedCount}</dd></div>}
       {report.required.length > 0 && <div><dt>Expected fields</dt><dd>{report.required.join(', ')}</dd></div>}
       <div><dt>Detected headers</dt><dd>{report.headers.join(', ') || 'No headers detected'}</dd></div>
     </dl>
-    {report.errors.length > 0 && <><h3>Blocking errors</h3><ul>{report.errors.map(issue => <li key={issue}>{issue}</li>)}</ul>
-      <p>Correct the CSV and submit it as a new upload. The previous original stays associated with its existing dataset record.</p></>}
-    {report.warnings.length > 0 && <><h3>Warnings</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></>}
   </div></section>
 }
 
@@ -250,6 +258,7 @@ const intakeScreens = { check: 'S-04', terms: 'S-05', prepare: 'S-06' } as const
 export function IntakePage({ step }: { step: keyof typeof intakeScreens }) {
   const { api, onError } = useTre()
   const { datasetId = '' } = useParams()
+  const heading = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const uploaded = location.state?.uploaded as Pick<Intake, 'datasetId' | 'provenance' | 'objectId'> | undefined
   const askQuestions = step === 'check' && uploaded?.datasetId === datasetId && location.state?.askQuestions === true
@@ -258,8 +267,10 @@ export function IntakePage({ step }: { step: keyof typeof intakeScreens }) {
   const resource = useResource(load, datasetId + ':' + step)
   useEffect(() => { if (resource.error) onError(resource.error) }, [resource.error, onError])
   const title = { check: 'Check report', terms: 'Document local terms', prepare: 'Process and prepare dataset' }[step]
-  return <section className="workspace" data-screen={intakeScreens[step]}>
-    <PageTitle title={title} icon={<Database size={20} />}><Link className="button" to="/coordinator/datasets">My datasets</Link></PageTitle>
+  return <section className="workspace operations-workspace operations-intake" data-screen={intakeScreens[step]}>
+    <div ref={heading} tabIndex={-1} role="group" aria-label={title}>
+      <PageTitle title={title} icon={<Database size={20} />}><Link className="button" to="/coordinator/datasets">My datasets</Link></PageTitle>
+    </div>
     {resource.data && <DatasetAuditTabs id={datasetId} />}
     {!resource.data ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
       <>{uploaded?.datasetId === datasetId && <p className="scope-note" role="status">{(import.meta.env.DEV && api.demo) ? 'Simulated upload completed.' : 'Upload accepted by the server.'}</p>}
@@ -267,11 +278,13 @@ export function IntakePage({ step }: { step: keyof typeof intakeScreens }) {
         <IntakeDetails key={datasetId + ':' + step} item={{ ...resource.data,
           objectId: resource.data.objectId ?? (uploaded?.datasetId === datasetId ? uploaded.objectId : undefined), provenance: {
           ...(uploaded?.datasetId === datasetId ? uploaded.provenance : undefined), ...resource.data.provenance,
-        } }} step={step} reload={resource.retry} askQuestions={askQuestions} /></>}
+        } }} step={step} reload={resource.retry} askQuestions={askQuestions} onQuestionsClosed={() => heading.current?.focus()} /></>}
   </section>
 }
 
-function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; step: keyof typeof intakeScreens; reload: () => void; askQuestions?: boolean }) {
+function IntakeDetails({ item, step, reload, askQuestions, onQuestionsClosed }: {
+  item: Intake; step: keyof typeof intakeScreens; reload: () => void; askQuestions?: boolean; onQuestionsClosed: () => void
+}) {
   const { api, onError } = useTre()
   const [term, setTerm] = useState(item.localTerms[0]?.term ?? '')
   const [definition, setDefinition] = useState(item.localTerms[0]?.definition ?? '')
@@ -292,7 +305,12 @@ function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; ste
       navigate(location.pathname, { replace: true, state: { ...location.state, askQuestions: false } })
     }
   }, [askQuestions, item, navigate, location.pathname, location.state])
-  const closeQuestions = () => { setQuestions(undefined); reload() }
+  const closeQuestions = () => {
+    setQuestions(undefined)
+    reload()
+    // The reload replaces the dialog opener. Return focus to the persistent page heading.
+    requestAnimationFrame(onQuestionsClosed)
+  }
   const ask = (list = openQuestions(item)) => { if (list.length) setQuestions(list) }
   async function importTerms(file?: File) {
     if (!file || !api.workflows.importTerms) return
@@ -323,21 +341,16 @@ function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; ste
     finally { setBusy(false) }
   }
 
-  return <section className="panel workflow-form intake-details"><h2>{item.title ?? item.filename}</h2><div className="panel-body">
-    <div><Status value={item.status} /></div>
-    <dl className="account-summary">
-      <div><dt>Dataset ID</dt><dd><code>{item.datasetId}</code></dd></div>
-      <div><dt>Filename</dt><dd>{item.filename}</dd></div>
-      {item.objectId && <div><dt>Original object ID</dt><dd><code>{item.objectId}</code></dd></div>}
-      {item.analysisObjectId && <div><dt>Analysis object ID</dt><dd><code>{item.analysisObjectId}</code></dd></div>}
-      {item.sourceInstitution && <div><dt>Source institution</dt><dd>{item.sourceInstitution}</dd></div>}
-      {item.description && <div><dt>Description</dt><dd>{item.description}</dd></div>}
-    </dl>
-    {item.provenance && Object.keys(item.provenance).length > 0 && <ProvenanceDetails value={item.provenance} />}
+  return <section className="panel workflow-form intake-details">
+    <header className="operations-dataset-heading"><h2>{item.title ?? item.filename}</h2><Status value={item.status} /></header>
+    <div className="panel-body operations-intake-layout">
+    <div className="operations-intake-flow">
     {(import.meta.env.DEV && api.demo) && <p>The demo checks the selected CSV in memory and simulates preparation. Analysis values come from the synthetic source or its row-completeness summary.</p>}
     {step === 'check' && item.checkReport && <div data-screen={item.status === 'CheckFailed' ? 'S-04e' : undefined}>
       <CheckReport report={item.checkReport} title={(import.meta.env.DEV && api.demo) ? 'Simulated structural check report' : 'Server structural check report'} /></div>}
-    {item.issues.length > 0 && (!item.checkReport || step !== 'check') && <ul data-screen={item.status === 'CheckFailed' ? 'S-04e' : undefined}>{item.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+    {item.issues.length > 0 && (!item.checkReport || step !== 'check') && <section className="operations-findings" data-screen={item.status === 'CheckFailed' ? 'S-04e' : undefined}>
+      <h3>Dataset issues</h3><ul>{item.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
+    </section>}
     {questions && <QuestionPrompt item={item} questions={questions} onClose={closeQuestions} />}
     {waiting > 0 && <p className="scope-note attention" role="status">{waiting} question(s) about this dataset still need an answer.{' '}
       <button onClick={() => ask()}>Answer {waiting} open question(s)</button></p>}
@@ -349,7 +362,8 @@ function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; ste
       <button onClick={reload}>Refresh check report</button><Link className="button" to="/coordinator/uploads/new">Upload another dataset</Link>
     </div>}
     {step === 'terms' && checked && <form className="account-form" onSubmit={submit} noValidate>
-      {item.localTerms.length > 0 && <ul>{item.localTerms.map(row => <li key={row.term}>
+      <h3>Local terms</h3>
+      {item.localTerms.length > 0 && <ul className="operations-terms">{item.localTerms.map(row => <li key={row.term}>
         <button type="button" onClick={() => { setTerm(row.term); setDefinition(row.definition) }}>{row.term}</button>
         {' '}{row.definition || 'Definition required'}{row.acceptedTranslation && ' · ' + row.acceptedTranslation}
         {row.translationStatus && ' · ' + row.translationStatus}</li>)}</ul>}
@@ -361,17 +375,31 @@ function IntakeDetails({ item, step, reload, askQuestions }: { item: Intake; ste
       {error && <p className="field-error" role="alert" data-screen="S-05e">{error}</p>}
       <div className="actions"><button className="primary" disabled={busy}>Save term and continue</button></div>
     </form>}
-    {step === 'prepare' && <>
-      <ul>{item.localTerms.map(row => <li key={row.term}>{row.term} · {row.definition || 'Definition required'}</li>)}</ul>
+    {step === 'prepare' && <section className="operations-preparation" aria-labelledby="preparation-step-heading">
+      <h3 id="preparation-step-heading">Preparation and processing</h3>
+      {item.localTerms.length > 0 && <ul className="operations-terms">{item.localTerms.map(row => <li key={row.term}>{row.term} · {row.definition || 'Definition required'}</li>)}</ul>}
       {item.prepared && api.workflows.process && checked && <p>The dictionary is prepared. Submit the dataset for server processing before analysis.</p>}
       <div className="actions"><form onSubmit={submit}><button className="primary" disabled={busy || !readyToPrepare}>
         {busy ? 'Submitting…' : api.workflows.process ? item.prepared ? 'Process analysis dataset' : 'Prepare dictionary' : 'Prepare analysis dataset'}</button></form>
         {checked && <Link className="button" to={intakeUrl(item.datasetId, 'local-terms')}>Edit local terms</Link>}
         {[ 'Uploaded', 'Processing' ].includes(item.status) && <button onClick={reload}>Refresh processing status</button>}</div>
       {error && <p className="field-error" role="alert">{error}</p>}
-    </>}
+    </section>}
     {!!item.fields?.length && <section className="panel metadata-dictionary"><h2>{item.status === 'AnalysisReady' ? 'Prepared data dictionary' : 'Data dictionary'}</h2>
       <Dictionary fields={item.fields} showClassification /></section>}
+    </div>
+    <aside className="operations-dataset-details" aria-labelledby="dataset-details-heading">
+      <h3 id="dataset-details-heading">Dataset details</h3>
+      <dl className="account-summary">
+        <div><dt>Dataset ID</dt><dd><code>{item.datasetId}</code></dd></div>
+        <div><dt>Filename</dt><dd>{item.filename}</dd></div>
+        {item.objectId && <div><dt>Original object ID</dt><dd><code>{item.objectId}</code></dd></div>}
+        {item.analysisObjectId && <div><dt>Analysis object ID</dt><dd><code>{item.analysisObjectId}</code></dd></div>}
+        {item.sourceInstitution && <div><dt>Source institution</dt><dd>{item.sourceInstitution}</dd></div>}
+        {item.description && <div><dt>Description</dt><dd>{item.description}</dd></div>}
+      </dl>
+      {item.provenance && Object.keys(item.provenance).length > 0 && <ProvenanceDetails value={item.provenance} />}
+    </aside>
   </div></section>
 }
 
@@ -387,13 +415,13 @@ export function ReviewQueue() {
     && [item.datasetTitle, item.projectTitle, item.requesterName].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const activePage = Math.min(page, Math.max(1, Math.ceil(matching.length / 10)))
   useEffect(() => { if (resource.error) onError(resource.error) }, [resource.error, onError])
-  return <section className="workspace" data-screen="S-09"><PageTitle title="Review queue" icon={<ClipboardCheck size={20} />} />
+  return <section className="workspace operations-workspace operations-queue" data-screen="S-09"><PageTitle title="Review queue" icon={<ClipboardCheck size={20} />} />
     <section className="panel"><div className="table-tools">
       <label>Request status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}>
         <option value="pending">Pending review</option><option value="Approved">Approved</option><option value="Denied">Denied</option><option value="all">All requests</option>
       </select></label><label>Search requests<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>
     </div>{resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-      matching.length ? <><div className="table-scroll"><table className="list-table"><thead><tr><th>Dataset</th><th>Project</th><th>Requester</th><th>Status</th></tr></thead><tbody>
+      matching.length ? <><div className="table-scroll operations-table" tabIndex={0} role="region" aria-label="Scrollable access requests"><table className="list-table"><thead><tr><th>Dataset</th><th>Project</th><th>Requester</th><th>Status</th></tr></thead><tbody>
         {matching.slice((activePage - 1) * 10, activePage * 10).map(item => <tr key={item.requestId}><td><Link to={reviewUrl(item.requestId)}>{item.datasetTitle}</Link></td>
           <td>{item.projectTitle}</td><td>{item.requesterName}</td><td><Status value={item.status} /></td></tr>)}
       </tbody></table></div><Pager total={matching.length} page={activePage} pageSize={10} onPage={setPage} /></> : <State>No matching access requests.</State>}</section>
@@ -424,25 +452,35 @@ export function ReviewRequest() {
     finally { setBusy(false) }
   }
   const item = resource.data
-  return <section className="workspace" data-screen="S-09b"><PageTitle title="Review request" icon={<ClipboardCheck size={20} />}>
+  const pending = item && ['Submitted', 'InReview'].includes(item.status)
+  const downloadGrant = item?.status === 'Approved' ? item.downloadAllowed : undefined
+  return <section className="workspace operations-workspace operations-review" data-screen="S-09b"><PageTitle title="Review request" icon={<ClipboardCheck size={20} />}>
     <Link className="button" to="/custodian/requests">Back to review queue</Link>
   </PageTitle>{!item ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-    <section className="panel workflow-form"><h2>{item.datasetTitle}</h2><div className="panel-body">
-      <dl className="account-summary"><div><dt>Project</dt><dd>{item.projectTitle}</dd></div><div><dt>Requester</dt><dd>{item.requesterName}</dd></div>
-        <div><dt>Research purpose</dt><dd>{item.purpose}</dd></div><div><dt>Expected benefit</dt><dd>{item.benefit}</dd></div>
-        {item.requesterInstitution && <div><dt>Affiliation</dt><dd>{item.requesterInstitution}</dd></div>}
-        {item.requesterVerification && <div><dt>Institutional verification</dt><dd>{item.requesterVerification}</dd></div>}
-        <div><dt>Project access</dt><dd><Status value={item.status} /></dd></div>
-        {item.submittedAt && <div><dt>Submitted at</dt><dd>{item.submittedAt}</dd></div>}
-        {item.decidedAt && <div><dt>Decided at</dt><dd>{item.decidedAt}</dd></div>}
-        {item.decidedBy && <div><dt>Decision actor</dt><dd>{item.decidedBy}</dd></div>}
-        {item.status === 'Approved' && item.downloadAllowed !== undefined && <div><dt>Download grant</dt><dd>{item.downloadAllowed ? 'Approved' : 'Not granted'}</dd></div>}
-        {item.decisionAuditReference && <div><dt>Decision audit reference</dt><dd><AuditReference reference={item.decisionAuditReference} /></dd></div>}
-        {item.visibleReason && <div><dt>Denial reason</dt><dd>{item.visibleReason}</dd></div>}
-      </dl>
-      {(import.meta.env.DEV && api.demo) && <p>Demo decisions create simulated activity without a server audit receipt.</p>}
-      <div className="actions"><button aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>Request history</button></div>
-      {['Submitted', 'InReview'].includes(item.status) && <form className="account-form" onSubmit={submit} noValidate>
+    <div className="operations-review-layout">
+      <section className="panel operations-request-evidence"><h2>{item.datasetTitle}</h2><div className="panel-body">
+        <dl className="account-summary"><div><dt>Project</dt><dd>{item.projectTitle}</dd></div><div><dt>Requester</dt><dd>{item.requesterName}</dd></div>
+          {item.requesterInstitution && <div><dt>Affiliation</dt><dd>{item.requesterInstitution}</dd></div>}
+          {item.requesterVerification && <div><dt>Institutional verification</dt><dd>{item.requesterVerification}</dd></div>}
+          <div><dt>Project access</dt><dd><Status value={item.status} /></dd></div>
+          {item.submittedAt && <div><dt>Submitted at</dt><dd>{item.submittedAt}</dd></div>}
+        </dl>
+        <dl className="account-summary operations-request-rationale">
+          <div><dt>Research purpose</dt><dd>{item.purpose}</dd></div><div><dt>Expected benefit</dt><dd>{item.benefit}</dd></div>
+        </dl>
+        {(item.decidedAt || item.decidedBy || downloadGrant !== undefined || item.decisionAuditReference || item.visibleReason) && <div className="operations-recorded-decision">
+          <h3>Recorded decision</h3><dl className="account-summary">
+            {item.decidedAt && <div><dt>Decided at</dt><dd>{item.decidedAt}</dd></div>}
+            {item.decidedBy && <div><dt>Decision actor</dt><dd>{item.decidedBy}</dd></div>}
+            {downloadGrant !== undefined && <div><dt>Download grant</dt><dd>{downloadGrant ? 'Approved' : 'Not granted'}</dd></div>}
+            {item.decisionAuditReference && <div><dt>Decision audit reference</dt><dd><AuditReference reference={item.decisionAuditReference} /></dd></div>}
+            {item.visibleReason && <div><dt>Denial reason</dt><dd>{item.visibleReason}</dd></div>}
+          </dl>
+        </div>}
+        {(import.meta.env.DEV && api.demo) && <p>Demo decisions create simulated activity without a server audit receipt.</p>}
+        <div className="actions"><button aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>Request history</button></div>
+      </div></section>
+      {pending && <section className="panel operations-decision"><h2>Access decision</h2><form className="account-form panel-body" onSubmit={submit} noValidate>
         <label>Dataset access decision<select value={decision} onChange={event => { setDecision(event.target.value as typeof decision); setMissingReason(false) }}>
           <option value="Approved">Approve access</option><option value="Denied">Deny access</option></select></label>
         {decision === 'Approved' && api.capabilities?.directDownloadGate && <label className="check">
@@ -451,9 +489,9 @@ export function ReviewRequest() {
         {decision === 'Denied' && <label>Denial reason<textarea value={reason} required aria-invalid={missingReason} aria-describedby={missingReason ? 'denial-reason-error' : undefined} onChange={event => { setReason(event.target.value); setMissingReason(false) }} /></label>}
         {missingReason && <p id="denial-reason-error" className="field-error" role="alert" data-screen="S-09e">Enter a denial reason.</p>}
         {error && <p className="field-error" role="alert">{error}</p>}
-        <div className="actions"><button className="primary" disabled={busy}>Save dataset decision</button></div>
-      </form>}
-    </div></section>}
+        <div className="actions"><button className={decision === 'Denied' ? 'danger' : 'primary'} disabled={busy}>Save dataset decision</button></div>
+      </form></section>}
+    </div>}
     {item && showHistory && <ActivityTable key={requestId + ':' + (item.decidedAt ?? '')} kind="request" id={requestId} />}
   </section>
 }
