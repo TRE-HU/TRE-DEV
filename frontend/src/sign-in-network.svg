@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 210" fill="none">
+  <defs>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <path d="M22 0H0V22" stroke="#76A5B0" stroke-opacity=".13"/>
+    </pattern>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#8ACCC8" opacity=".45"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="598" height="208" rx="14" fill="#123B49" fill-opacity=".46" stroke="#8ACCC8" stroke-opacity=".2"/>
+  <rect x="8" y="8" width="584" height="194" rx="10" fill="url(#grid)"/>
+  <path fill="url(#dots)" d="M48 60 82 35l54 7 36 19-15 21-25 7-7 19-31-14-10-15-24-1zm98 51 42 15 23 24-11 20-24 21-9-17-4-26-18-17zm227-58 30-20 52 12 21-4 33 14 39-3 20 15-16 23-32 7-17 23-30-8-18-22-22 1-12 20-19-15-20-8zm35 55 33 6 19 25-12 27-20 17-15-29-12-25zm103 40 29-13 26 17-9 20-29 2-19-12z"/>
+  <g stroke="#83C5C5" stroke-opacity=".28">
+    <ellipse cx="300" cy="105" rx="184" ry="67"/>
+    <ellipse cx="300" cy="105" rx="132" ry="63" transform="rotate(-14 300 105)"/>
+    <path d="M89 69 171 79 250 103m-75 55 78-38m102-20 84-30 77 12m-162 40 70 31 109-8M300 22v169" stroke-dasharray="4 6"/>
+  </g>
+  <g stroke="#8ACCC8" stroke-opacity=".62">
+    <path d="M89 69Q205 15 260 85m-85 73q48 24 91-22m74-49q101-59 176-5m-167 50q63 47 184 13"/>
+    <circle cx="89" cy="69" r="8"/><circle cx="175" cy="158" r="8"/><circle cx="516" cy="82" r="8"/><circle cx="533" cy="145" r="8"/>
+  </g>
+  <g fill="#A8E1DA">
+    <circle cx="89" cy="69" r="3"/><circle cx="175" cy="158" r="3"/><circle cx="516" cy="82" r="3"/><circle cx="533" cy="145" r="3"/>
+    <circle cx="171" cy="79" r="2"/><circle cx="439" cy="70" r="2"/><circle cx="424" cy="153" r="2"/>
+  </g>
+  <circle cx="300" cy="105" r="62" fill="#123B49" stroke="#619DA6" stroke-opacity=".55"/>
+  <circle cx="300" cy="105" r="51" stroke="#8ACCC8" stroke-opacity=".42" stroke-dasharray="2 5"/>
+  <circle cx="300" cy="105" r="43" fill="#174755"/>
+  <path d="M300 75c9 6 18 8 26 9v19c0 16-10 27-26 34-16-7-26-18-26-34V84c8-1 17-3 26-9Z" stroke="#AFE4DE" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M289 106l7 7 15-16" stroke="#AFE4DE" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
