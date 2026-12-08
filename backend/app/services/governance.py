@@ -260,6 +260,7 @@ class GovernanceService:
             purpose=clean_purpose,
             benefit=clean_benefit,
             status=AccessRequestStatus.SUBMITTED.value,
+            download_requested=bool(download_requested),
             download_allowed=False,  # Custodian must explicitly grant download permission
         )
         db.add(req)
@@ -306,6 +307,18 @@ class GovernanceService:
             stmt = stmt.where(AccessRequest.status == status)
         stmt = stmt.order_by(desc(AccessRequest.created_at))
         return list(db.scalars(stmt).all())
+
+    def get_access_request(
+        self, db: Session, principal: AuthenticatedPrincipal, request_id: str
+    ) -> AccessRequest:
+        """Single DAR detail: custodians and admins see any request; others only requests in their projects."""
+        req = db.get(AccessRequest, request_id)
+        if req is None:
+            raise NotFoundError(f"AccessRequest '{request_id}' not found")
+        if principal.role not in {UserRole.CUSTODIAN, UserRole.ADMIN}:
+            # Same boundary as list_access_requests: project membership (blocks IDOR)
+            self.assert_project_member(db, principal, req.project_id)
+        return req
 
     def list_review_queue(self, db: Session, principal: AuthenticatedPrincipal) -> list[AccessRequest]:
         """Custodian-only queue of Submitted / InReview DARs (Prototype S-09)."""
