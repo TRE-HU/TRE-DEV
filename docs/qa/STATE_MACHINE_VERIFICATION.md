@@ -1,6 +1,6 @@
 # A6 state machine and UC-5 Prepare verification
 
-December 8, 2026 · `9aeb9b1` · Local synthetic data
+December 8, 2026 · `9aeb9b1` state-machine baseline · `e6eb1b1` translation retest
 
 The original A6 defines `Uploaded`, `Checked`, `CheckFailed`, `Processing`, `AnalysisReady` and `ProcessFailed`, with initial and final pseudostates. A2's December 2026 implementation note assigns UC-5 to the clinical coordinator with an admin exception. Its graphics still show the researcher. The implementation stores `is_prepared` as a flag and keeps the six A6 state names. [A6 model](../models/A6-state.md) · [A2 use cases](../models/A2-use-cases.md) · [A3 textual cases](../models/A3-textual-use-cases.md)
 
@@ -27,7 +27,7 @@ A6 should show the `Checked → Processing` Prepare guard, the identifier-change
 
 ## Original assignment cases
 
-The November 4 plan's S2-UT-06 and S2-IT-05 require an unresolved or unaccepted required translation to block readiness. S2-IT-05 also places Prepare after processed fields are available. A2 documents the merged coordinator-first order. The executed suite returns 422 for a flagged undefined term and 200 for Prepare when a draft field suggestion is unaccepted. Required-translation blocking lacks a confirmed scope change. Both cases remain failed against the original expectations. [Submitted plan](TRE_Team_TestPlan.pdf) · [Original case matrix](ORIGINAL_TEST_PLAN_EXECUTION_MATRIX.md)
+The November 4 plan's S2-UT-06 and S2-IT-05 require an unresolved or unaccepted required translation to block readiness. A2 documents the merged coordinator-first order. On `e6eb1b1`, a flagged undefined term returned 422 and identified the term. With an unaccepted `age` field translation, Prepare returned 200 in `Checked` and `AnalysisReady`, reported the suggestion hidden and wrote a Prepare audit event. The complete control succeeded before and after processing. The coordinator could confirm a yes/no answer translation in Chrome. The tested browser screens offered no way to accept the field-label suggestion. Both original Prepare cases remain failed. [Submitted plan](TRE_Team_TestPlan.pdf) · [Original case matrix](ORIGINAL_TEST_PLAN_EXECUTION_MATRIX.md) · [Targeted retest evidence](evidence/ASSIGNMENT3_EXECUTION.md#ade-fix-retest)
 
 The supplemental HTTP test injected a synthetic read failure at the storage boundary and verified `ProcessFailed`, no published analysis pointer, an unchanged origin checksum and 409 on Prepare and Process retries. The Explore test places `Checked`, `Processing` and `ProcessFailed` in isolated fixtures and verifies a 409 with no view. [Supplemental test source](../../backend/tests/test_assignment3_compliance.py) · [Execution evidence](evidence/ASSIGNMENT3_EXECUTION.md)
 
