@@ -334,10 +334,30 @@ class GovernanceService:
         )
         return list(db.scalars(stmt).all())
 
+    @staticmethod
+    def _require_reviewer(
+        db: Session, principal: AuthenticatedPrincipal, request_id: str, attempted: str
+    ) -> None:
+        """Only custodians and admins review (A01). A rejected attempt is still audited (S2-SEC-03, A09)."""
+        if principal.role in {UserRole.CUSTODIAN, UserRole.ADMIN}:
+            return
+        AuditService.record(
+            db,
+            action="access_review_rejected",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="access_request",
+            resource_id=request_id,
+            outcome="denied",
+            details={"attempted": attempted, "reason": "role not authorized to review access requests"},
+            commit=True,
+        )
+        require_roles(principal, {UserRole.CUSTODIAN, UserRole.ADMIN})
+
     def start_review(
         self, db: Session, principal: AuthenticatedPrincipal, request_id: str
     ) -> AccessRequest:
-        require_roles(principal, {UserRole.CUSTODIAN, UserRole.ADMIN})
+        self._require_reviewer(db, principal, request_id, "start_review")
         req = db.get(AccessRequest, request_id)
         if req is None:
             raise NotFoundError(f"AccessRequest '{request_id}' not found")
@@ -369,7 +389,7 @@ class GovernanceService:
     ) -> tuple[AccessRequest, TransferReceipt | None, NotificationRecord]:
         """UC-7 Custodian approve/deny/revoke with Transfer Receipt on approval + async Notification."""
         # A01:2025 — strictly Custodian or Admin; researchers can NEVER approve their own request
-        require_roles(principal, {UserRole.CUSTODIAN, UserRole.ADMIN})
+        self._require_reviewer(db, principal, request_id, (decision or "").strip().lower()[:32] or "review")
 
         req = db.get(AccessRequest, request_id)
         if req is None:
