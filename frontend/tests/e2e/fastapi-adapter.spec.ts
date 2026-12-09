@@ -208,6 +208,7 @@ test('custodian sees requester identity, sends review decision and separately gr
   await page.route(api + '/datasets', route => route.fulfill({ json: [dataset] }))
   await page.route(api + '/projects/p', route => route.fulfill({ json: project }))
   await page.route(api + '/access-requests', route => route.fulfill({ json: [confirmed ? access : pending] }))
+  await page.route(api + '/access-requests/a', route => route.fulfill({ json: confirmed ? access : pending }))
   await page.route(api + '/custodian/access-requests/a/history?*', route => route.fulfill({
     json: { items: [], total: 0, page: 1, pageSize: 10 },
   }))

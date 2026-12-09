@@ -5,7 +5,7 @@ import type { ApiConfig } from './config'
 import { checks, pageOf, record } from './decoders'
 import { accessRequest, accessRequestReview, boolean, coordinatorDataset, count, dictionaryField, disclosure, discoveryDetail, finite, items, object, project, session, string } from './fastapi-models'
 import { readDownload } from './http'
-import { ApiError, type Dataset, type Page, type Request, type Row, type TreApi, type View, type ViewInput } from './types'
+import { ApiError, type DataUseTerms, type ExportRequest, type Dataset, type Page, type Request, type Row, type TreApi, type View, type ViewInput } from './types'
 
 const id = encodeURIComponent
 const datasetPath = (dataset: string) => '/datasets/' + id(dataset)
@@ -21,6 +21,18 @@ function scoped<T>(value: T, correct: boolean): T {
 }
 const relationship = (requests: Request[], dataset: string) => requests.find(item => item.datasetId === dataset)
 
+const datasetPathIn = (projectId: string, dataset: string) => '/projects/' + id(projectId) + '/datasets/' + id(dataset)
+function dataUseTerms(value: Record<string, unknown>): DataUseTerms {
+  return { required: boolean(value.required), version: string(value.terms_version), terms: string(value.terms), accepted: boolean(value.accepted),
+    acceptedAt: typeof value.accepted_at === 'string' ? value.accepted_at : undefined }
+}
+function exportRequest(value: unknown): ExportRequest {
+  const v = object(value)
+  const opt = (x: unknown) => typeof x === 'string' && x ? x : undefined
+  return { exportId: string(v.export_id), projectId: string(v.project_id), datasetId: string(v.dataset_id), viewId: opt(v.view_id),
+    requestedBy: string(v.requested_by), justification: string(v.justification), format: string(v.export_format), status: string(v.status),
+    reviewedBy: opt(v.reviewed_by), reason: opt(v.decision_reason), decidedAt: opt(v.decided_at), downloadCount: count(v.download_count), createdAt: string(v.created_at) }
+}
 export function createFastApi(config: ApiConfig): TreApi {
   const { json, request } = createClient(config)
   async function read<T>(path: string, decode: (value: unknown) => T, signal?: AbortSignal) {
@@ -129,6 +141,16 @@ export function createFastApi(config: ApiConfig): TreApi {
         const result = await write(datasetPath(dataset) + '/answer-translations/suggest', { value, language }, object)
         return string(result.translated_text)
       },
+      async updateField(dataset, field, change) {
+        const body: Record<string, unknown> = {}
+        if (change.label !== undefined) body.label = change.label
+        if (change.acceptedTranslation !== undefined) body.accepted_translation = change.acceptedTranslation
+        if (change.translationAccepted !== undefined) body.translation_accepted = change.translationAccepted
+        if (change.isIdentifier !== undefined) body.is_identifier = change.isIdentifier
+        if (change.reason !== undefined) body.reason = change.reason
+        await json<unknown>(datasetPath(dataset) + '/dictionary/' + encodeURIComponent(field), record, 'PATCH', body)
+        return ownIntake(dataset)
+      },
       async prepare(dataset) {
         const result = await write(datasetPath(dataset) + '/prepare', undefined, object)
         scoped(result, result.dataset_id === dataset && result.is_prepared === true)
@@ -147,22 +169,51 @@ export function createFastApi(config: ApiConfig): TreApi {
         })
       },
       async review(requestId, signal) {
-        const raw = (await list('/access-requests', object, signal)).find(item => item.request_id === requestId)
-        if (!raw) throw new ApiError(404, 'This access request is unavailable.')
+        const raw = await read('/access-requests/' + id(requestId), object, signal)
         const item = accessRequest(raw)
+        if (item.requestId !== requestId) throw new ApiError(404, 'This access request is unavailable.')
+        if (typeof raw.dataset_title === 'string' && typeof raw.project_title === 'string') return accessRequestReview(raw)
         const [dataset, ownerProject] = await Promise.all([
           catalogueItem(item.datasetId, signal), read(projectPath(item.projectId), project, signal),
         ])
         return accessRequestReview(raw, dataset.title, scoped(ownerProject, ownerProject.projectId === item.projectId).title)
       },
-      async decide(requestId, decision, reason, downloadAllowed) {
+      async decide(requestId, decision, reason, downloadAllowed, approvedUntil) {
         const result = await write('/access-requests/' + id(requestId) + '/review', {
           decision: decision === 'Approved' ? 'approve' : 'deny', reason,
           download_allowed: decision === 'Approved' && downloadAllowed === true,
+          ...(decision === 'Approved' && approvedUntil ? { approved_until: approvedUntil } : {}),
         }, object)
         const review = accessRequestReview(result.access_request)
         return scoped(review, review.requestId === requestId && review.status === decision)
       },
+    },
+    airlock: {
+      async list(query, signal) {
+        const params = new URLSearchParams()
+        if (query.projectId) params.set('project_id', query.projectId)
+        if (query.status) params.set('status', query.status)
+        return list('/airlock/exports' + (params.size ? '?' + params : ''), exportRequest, signal)
+      },
+      create: (projectId, dataset, justification) => write(projectPath(projectId) + '/airlock/exports',
+        { dataset_id: dataset, justification, export_format: 'csv' }, exportRequest),
+      async preview(exportId, signal) {
+        const v = await read('/airlock/exports/' + id(exportId) + '/preview', object, signal)
+        const columns = Array.isArray(v.columns) ? v.columns.map(String) : []
+        const rows = Array.isArray(v.rows) ? v.rows.map(row => Object.fromEntries(Object.entries(object(row)).map(([k, c]) => [k, String(c ?? '')]))) : []
+        return { exportId: string(v.export_id), projectId: string(v.project_id), datasetId: string(v.dataset_id), format: string(v.export_format),
+          columns, totalRows: count(v.total_rows), minCohortSize: count(v.min_cohort_size), belowMinCohort: boolean(v.below_min_cohort),
+          rowsShown: count(v.rows_shown), rows }
+      },
+      async review(exportId, decision, reason) {
+        const result = await write('/airlock/exports/' + id(exportId) + '/review', { decision, reason: reason || null }, object)
+        return exportRequest(result.export_request)
+      },
+      download: (exportId, signal) => request('/airlock/exports/' + id(exportId) + '/download', readDownload, { accept: '*/*', signal }),
+    },
+    dataUse: {
+      async get(projectId, dataset, signal) { return dataUseTerms(await read(datasetPathIn(projectId, dataset) + '/data-use-agreement', object, signal)) },
+      async accept(projectId, dataset, version) { return dataUseTerms(await write(datasetPathIn(projectId, dataset) + '/data-use-agreement', { terms_version: version }, object)) },
     },
     projects: signal => list('/projects', project, signal),
     createProject: (title, description) => write('/projects', { title, description }, project),

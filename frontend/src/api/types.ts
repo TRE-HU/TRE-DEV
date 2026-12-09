@@ -21,6 +21,7 @@ export type Field = {
   fieldId: string; label: string; dataType: 'number' | 'category' | 'date' | 'boolean' | 'text'
   description?: string; acceptedTranslation?: string; allowedValues?: string[]; isIdentifier?: boolean
   missingValueHandling?: string; localTerminology?: string; translationStatus?: string
+  sourceLabel?: string; suggestedTranslation?: string; translationAccepted?: boolean
   filterable?: boolean; chartable?: boolean
 }
 export type DiscoveryDataset = Omit<Dataset, 'accessStatus'> & { dictionary?: Field[] }
@@ -44,6 +45,7 @@ export type Request = {
   submittedAt?: string; decidedBy?: string; decisionAuditReference?: string
   downloadAllowed?: boolean
   requesterId?: string
+  downloadRequested?: boolean; approvedUntil?: string; accessExpired?: boolean
 }
 export type Notice = { id: string; message: string; createdAt: string }
 export type Eligibility = { eligible: boolean; reasonCode?: string; accessStatus: Access }
@@ -60,6 +62,15 @@ export class ApiError extends Error {
     this.fields = fields
   }
 }
+export type ExportRequest = {
+  exportId: string; projectId: string; datasetId: string; viewId?: string; requestedBy: string; justification: string
+  format: string; status: string; reviewedBy?: string; reason?: string; decidedAt?: string; downloadCount: number; createdAt: string
+}
+export type ExportPreview = {
+  exportId: string; projectId: string; datasetId: string; format: string; columns: string[]; totalRows: number
+  minCohortSize: number; belowMinCohort: boolean; rowsShown: number; rows: Record<string, string>[]
+}
+export type DataUseTerms = { required: boolean; version: string; terms: string; accepted: boolean; acceptedAt?: string }
 export interface TreApi {
   readonly demo: boolean
   readonly capabilities?: { chartGrouping: boolean; directDownloadGate: boolean }
@@ -68,6 +79,19 @@ export interface TreApi {
   audit: AuditApi
   signIn(): Promise<void>
   signInDemo?(role: Role): Promise<void>
+  // Outbound airlock (UC-10): researcher export requests and custodian review (real server only).
+  airlock?: {
+    list(query: { projectId?: string; status?: string }, signal?: AbortSignal): Promise<ExportRequest[]>
+    create(project: string, dataset: string, justification: string): Promise<ExportRequest>
+    preview(exportId: string, signal?: AbortSignal): Promise<ExportPreview>
+    review(exportId: string, decision: 'approve' | 'reject' | 'revoke', reason?: string): Promise<ExportRequest>
+    download(exportId: string, signal?: AbortSignal): Promise<Download>
+  }
+  // Data-use agreement shown before a researcher first opens a dataset (optional: real server only).
+  dataUse?: {
+    get(project: string, dataset: string, signal?: AbortSignal): Promise<DataUseTerms>
+    accept(project: string, dataset: string, version: string): Promise<DataUseTerms>
+  }
   resetDemo?(): void
   signOut(): Promise<void>
   me(signal?: AbortSignal): Promise<Session>

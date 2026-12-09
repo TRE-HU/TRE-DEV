@@ -23,6 +23,7 @@ export type Intake = {
   // Site terms the server's check detected (for example LDL, LTFU); asked about when not yet documented.
   detectedTerms?: string[]
 }
+export type FieldChange = { label?: string; acceptedTranslation?: string; translationAccepted?: boolean; isIdentifier?: boolean; reason?: string }
 export type Review = Request & {
   datasetTitle: string; requesterName: string; projectTitle: string
   requesterInstitution?: string; requesterVerification?: string
@@ -39,8 +40,10 @@ export interface WorkflowApi {
   saveAnswers?(id: string, answers: AnswerTranslation[]): Promise<Intake>
   translateAnswer?(id: string, value: string, language: string): Promise<string>
   prepare(id: string): Promise<Intake>
+  // Field translations and identifier marks on S-06 (PATCH /datasets/{id}/dictionary/{field}).
+  updateField?(id: string, field: string, change: FieldChange): Promise<Intake>
   process?(id: string): Promise<Intake>
   reviewQueue(signal?: AbortSignal): Promise<Review[]>
   review(id: string, signal?: AbortSignal): Promise<Review>
-  decide(id: string, decision: 'Approved' | 'Denied', reason?: string, downloadAllowed?: boolean): Promise<Review>
+  decide(id: string, decision: 'Approved' | 'Denied', reason?: string, downloadAllowed?: boolean, approvedUntil?: string): Promise<Review>
 }

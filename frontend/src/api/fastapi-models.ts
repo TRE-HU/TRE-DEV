@@ -81,15 +81,17 @@ export function accessRequest(value: unknown): Request {
     requesterId: string(item.requester_id), purpose: string(item.purpose), benefit: string(item.benefit), status,
     visibleReason: optionalString(item.decision_reason), decidedAt: optionalString(item.decided_at),
     decidedBy: optionalString(item.reviewed_by), decisionAuditReference: optionalString(item.decision_audit_reference),
-    submittedAt: string(item.created_at), downloadAllowed: boolean(item.download_allowed) }
+    submittedAt: string(item.created_at), downloadAllowed: boolean(item.download_allowed),
+    downloadRequested: item.download_requested == null ? undefined : boolean(item.download_requested),
+    approvedUntil: optionalString(item.approved_until), accessExpired: item.access_expired == null ? undefined : boolean(item.access_expired) }
 }
 export function accessRequestReview(value: unknown, datasetTitle?: string, projectTitle?: string): Review {
   const item = object(value)
   const req = accessRequest(item)
   return {
     ...req,
-    datasetTitle: datasetTitle ?? req.datasetId,
-    projectTitle: projectTitle ?? req.projectId,
+    datasetTitle: optionalString(item.dataset_title) ?? datasetTitle ?? req.datasetId,
+    projectTitle: optionalString(item.project_title) ?? projectTitle ?? req.projectId,
     requesterName: optionalString(item.requester_name) ?? req.requesterId ?? 'Requester unavailable',
     requesterInstitution: optionalString(item.requester_institution),
   }
@@ -105,6 +107,8 @@ export function dictionaryField(value: unknown): Field {
     allowedValues: dataType === 'category' && enumerated ? allowed : undefined,
     description: optionalString(item.notes), isIdentifier: boolean(item.is_identifier),
     acceptedTranslation: boolean(item.translation_accepted) ? optionalString(item.accepted_translation) : undefined,
+    sourceLabel: optionalString(item.source_label), suggestedTranslation: optionalString(item.suggested_translation),
+    translationAccepted: boolean(item.translation_accepted),
     filterable: boolean(item.cohort_filter_enabled) && dataType !== 'text' }
 }
 export function answerTranslation(value: unknown): AnswerTranslation {
