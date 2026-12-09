@@ -1,0 +1,265 @@
+Assignment 3 closeout pytest output excerpt at 9aeb9b1
+collecting ... collected 82 items
+
+tests/test_answer_translations.py::test_validate_single_answer_term_and_mymemory_unit PASSED [  1%]
+tests/test_answer_translations.py::test_answer_translations_end_to_end_proxy_audit_and_processing PASSED [  2%]
+tests/test_answer_translations.py::test_suggest_proxy_returns_503_when_upstream_fails PASSED [  3%]
+tests/test_answer_translations.py::test_option_b_import_preserves_existing_definitions_and_dict_keeps_suggestions_unaccepted PASSED [  4%]
+tests/test_answer_translations.py::test_deidentify_csv_bytes_rejects_hash_mode_and_keep_override PASSED [  6%]
+tests/test_answer_translations.py::test_alembic_0003_upgrade_and_downgrade PASSED [  7%]
+tests/test_answer_translations.py::test_translation_privacy_boundaries_type_upgrade_and_dictionary_redaction PASSED [  8%]
+tests/test_assignment3_compliance.py::test_intake_audit_and_retry_after_response_loss PASSED [  9%]
+tests/test_assignment3_compliance.py::test_scoped_request_boundaries_and_decision_audit PASSED [ 10%]
+tests/test_assignment3_compliance.py::test_explore_boundaries_and_all_chart_types PASSED [ 12%]
+tests/test_assignment3_compliance.py::test_explore_requires_approval_readiness_and_safe_projection PASSED [ 13%]
+tests/test_assignment3_compliance.py::test_failed_processing_preserves_origin_and_rejects_retries PASSED [ 14%]
+tests/test_assignment3_compliance.py::test_download_permissions_and_revocation_audit PASSED [ 15%]
+tests/test_assignment3_compliance.py::test_prepare_and_process_require_an_existing_dataset PASSED [ 17%]
+tests/test_assignment3_critical_paths.py::test_project_scope_and_failed_reviews_leave_request_undecided PASSED [ 18%]
+tests/test_assignment3_critical_paths.py::test_workspace_membership_and_review_transition_guards PASSED [ 19%]
+tests/test_assignment3_critical_paths.py::test_local_worm_write_failure_leaves_no_partial_object[adapter-cleans] PASSED [ 20%]
+tests/test_assignment3_critical_paths.py::test_local_worm_write_failure_leaves_no_partial_object[already-removed] PASSED [ 21%]
+tests/test_assignment3_critical_paths.py::test_s3_provider_failure_keeps_conditional_write_and_propagates PASSED [ 23%]
+tests/test_assignment3_critical_paths.py::test_s3_bucket_initialization_uses_region_and_handles_creation_race[us-east-1] PASSED [ 24%]
+tests/test_assignment3_critical_paths.py::test_s3_bucket_initialization_uses_region_and_handles_creation_race[us-west-2] PASSED [ 25%]
+tests/test_assignment3_critical_paths.py::test_identifier_configuration_and_filters_fail_without_publication PASSED [ 26%]
+tests/test_assignment3_critical_paths.py::test_processing_uses_stored_ids_and_current_identifier_classification PASSED [ 28%]
+tests/test_assignment3_critical_paths.py::test_reclassified_field_stays_out_of_analysis_with_prior_answer_translation PASSED [ 29%]
+tests/test_assignment3_critical_paths.py::test_explicit_dictionary_translation_requires_text PASSED [ 30%]
+tests/test_assignment3_critical_paths.py::test_structural_intake_failure_retains_origin_and_declines_processing[empty-header] PASSED [ 31%]
+tests/test_assignment3_critical_paths.py::test_structural_intake_failure_retains_origin_and_declines_processing[truncated-row] PASSED [ 32%]
+tests/test_assignment3_critical_paths.py::test_dataset_checker_rejects_duplicate_headers PASSED [ 34%]
+tests/test_assignment3_critical_paths.py::test_rate_limit_expires_slots_and_uses_peer_if_forwarding_header_is_blank PASSED [ 35%]
+tests/test_assignment3_critical_paths.py::test_explicit_docs_disable_hides_openapi_routes PASSED [ 36%]
+tests/test_assignment3_critical_paths.py::test_processing_rejects_origin_checksum_mismatch_without_analysis_write PASSED [ 37%]
+tests/test_assignment3_critical_paths.py::test_preparation_rechecks_dictionary_against_existing_analysis PASSED [ 39%]
+tests/test_assignment3_critical_paths.py::test_download_and_export_reject_missing_stale_or_invalid_resources PASSED [ 40%]
+tests/test_assignment3_critical_paths.py::test_upload_boundary_rejects_other_signature_and_keeps_safe_filename PASSED [ 41%]
+tests/test_coverage_and_edge_cases.py::test_local_and_inmemory_worm_storage_branches PASSED [ 42%]
+tests/test_coverage_and_edge_cases.py::test_s3_worm_storage_mocked_client PASSED [ 43%]
+tests/test_coverage_and_edge_cases.py::test_processing_normalization_and_translation_helpers PASSED [ 45%]
+tests/test_coverage_and_edge_cases.py::test_cohort_filter_operators_and_charts_api PASSED [ 46%]
+tests/test_coverage_and_edge_cases.py::test_outbound_airlock_reject_revoke_and_json_export PASSED [ 47%]
+tests/test_coverage_and_edge_cases.py::test_governance_edge_cases_deid_mode_and_auth_endpoints PASSED [ 48%]
+tests/test_dar_details.py::test_download_requested_is_saved_and_titles_are_listed PASSED [ 50%]
+tests/test_dar_details.py::test_download_requested_defaults_to_false PASSED [ 51%]
+tests/test_dar_details.py::test_get_one_access_request_respects_project_membership PASSED [ 52%]
+tests/test_dar_details.py::test_alembic_0004_upgrade_and_downgrade PASSED [ 53%]
+tests/test_handoff_alignment.py::test_download_audit_receipt_and_scoped_verification PASSED [ 54%]
+tests/test_handoff_alignment.py::test_scoped_activity_and_download_history_endpoints PASSED [ 56%]
+tests/test_handoff_alignment.py::test_account_onboarding_invitations_verification_review_and_profile PASSED [ 57%]
+tests/test_handoff_alignment.py::test_server_side_disclosure_coordinator_ownership_and_project_dictionary PASSED [ 58%]
+tests/test_handoff_alignment.py::test_stable_view_pagination_and_iso_date_range_filters PASSED [ 59%]
+tests/test_handoff_alignment.py::test_cookie_csrf_protection_and_oidc_callback PASSED [ 60%]
+tests/test_identifier_marks.py::test_unmarking_an_identifier_requires_an_audited_reason PASSED [ 62%]
+tests/test_identifier_marks.py::test_marking_after_analysis_ready_forces_reprocess_and_blocks_access PASSED [ 63%]
+tests/test_identifier_marks.py::test_dictionary_import_cannot_unmark_identifiers PASSED [ 64%]
+tests/test_identifier_marks.py::test_dictionary_import_marking_after_analysis_ready_forces_reprocess PASSED [ 65%]
+tests/test_prepare_gate.py::test_processing_requires_prepare_first PASSED [ 67%]
+tests/test_prepare_gate.py::test_only_owning_coordinator_or_admin_can_prepare PASSED [ 68%]
+tests/test_security_hardening.py::test_cross_coordinator_idempotency_key_blocked PASSED [ 69%]
+tests/test_security_hardening.py::test_min_cohort_size_enforced_on_outbound_airlock_view_and_direct_download PASSED [ 70%]
+tests/test_security_hardening.py::test_production_startup_fail_fast_and_hsts PASSED [ 71%]
+tests/test_security_hardening.py::test_csv_formula_injection_neutralized_while_preserving_negative_numbers PASSED [ 73%]
+tests/test_security_hardening.py::test_bounded_upload_limits_and_rate_limiting PASSED [ 74%]
+tests/test_security_hardening.py::test_local_term_state_guards_and_process_blocks_unresolved_terms PASSED [ 75%]
+tests/test_security_hardening.py::test_auth_failure_logout_audit_pkce_and_boolean_filters PASSED [ 76%]
+tests/test_spa_serving.py::test_spa_serving_and_api_isolation PASSED     [ 78%]
+tests/test_spa_serving.py::test_default_api_only_mode_keeps_json_root_banner PASSED [ 79%]
+tests/test_spa_serving.py::test_missing_frontend_dist_dir_falls_back_cleanly_to_api_mode PASSED [ 80%]
+tests/test_sprint1_intake.py::test_s1_ut_01_and_02_put_new_soft_worm_both_branches PASSED [ 81%]
+tests/test_sprint1_intake.py::test_s1_ut_03_and_04_dataset_check_boundaries PASSED [ 82%]
+tests/test_sprint1_intake.py::test_s1_ut_05_and_06_audit_record_actor_validation PASSED [ 84%]
+tests/test_sprint1_intake.py::test_s1_ut_07_and_08_role_mapping_and_upload_auth PASSED [ 85%]
+tests/test_sprint1_intake.py::test_s1_it_01_02_03_04_05_06_intake_and_check_end_to_end PASSED [ 86%]
+tests/test_sprint1_intake.py::test_s1_rt_03_idempotency_double_submit_retry PASSED [ 87%]
+tests/test_sprint1_intake.py::test_s1_sec_01_02_03_and_pt_01 PASSED      [ 89%]
+tests/test_sprint2_governance.py::test_s2_ut_01_and_02_local_term_validation PASSED [ 90%]
+tests/test_sprint2_governance.py::test_s2_ut_03_and_04_deidentify_transform_branches PASSED [ 91%]
+tests/test_sprint2_governance.py::test_s2_ut_07_and_08_access_request_and_review_decisions PASSED [ 92%]
+tests/test_sprint2_governance.py::test_s2_ut_05_blocking_deid_error_sets_process_failed PASSED [ 93%]
+tests/test_sprint2_governance.py::test_failed_reprocess_keeps_last_good_analysis_copy PASSED [ 95%]
+tests/test_sprint2_governance.py::test_s2_full_context_process_prepare_and_dar_governance PASSED [ 96%]
+tests/test_sprint3_analysis_airlock.py::test_s3_ut_04_05_06_07_08_filters_charts_and_download_gate PASSED [ 97%]
+tests/test_sprint3_analysis_airlock.py::test_s3_explore_cohort_charts_and_security PASSED [ 98%]
+tests/test_sprint3_analysis_airlock.py::test_s3_gated_download_outbound_airlock_revocation_and_audit_csv PASSED [100%]
+
+Coverage columns: Stmts Miss Branch BrPart Cover Missing
+app\api\__init__.py                 0      0      0      0   100%
+app\api\deps.py                    36      3      6      0    93%   32, 37, 64
+app\api\v1\__init__.py             12      0      0      0   100%
+app\api\v1\access_requests.py      70      0     10      1    99%   64->67
+app\api\v1\accounts.py             54      0      4      2    97%   45->47, 81->83
+app\api\v1\airlock.py              38      0      0      0   100%
+app\api\v1\analysis.py             38      0      0      0   100%
+app\api\v1\audit.py                40      0      0      0   100%
+app\api\v1\auth.py                168     11     42     11    90%   85, 100, 138->151, 149-150, 168, 178->180, 241, 246-256, 292, 301->303, 344, 361
+app\api\v1\datasets.py            165      2     30      3    97%   372, 373->377, 375
+app\api\v1\health.py               17      0      0      0   100%
+app\api\v1\projects.py             34      0      0      0   100%
+app\core\__init__.py                0      0      0      0   100%
+app\core\config.py                 56      0      2      0   100%
+app\core\exceptions.py             41      2      4      2    91%   20, 22
+app\core\rate_limit.py             37      2     10      2    91%   31, 56
+app\core\security.py              123     16     58     15    80%   42->41, 61->exit, 73, 93, 113, 122, 127->133, 129->131, 132, 135, 147-154, 175, 182->191, 184->191, 186
+app\main.py                       132      6     48      3    95%   47, 72, 84-88
+app\models\__init__.py              0      0      0      0   100%
+app\models\entities.py            265      0      0      0   100%
+app\schemas\__init__.py             0      0      0      0   100%
+app\schemas\accounts.py            48      0      0      0   100%
+app\schemas\airlock.py             30      0      0      0   100%
+app\schemas\analysis.py            68      0      0      0   100%
+app\schemas\audit.py               46      0      0      0   100%
+app\schemas\auth.py                28      0      0      0   100%
+app\schemas\datasets.py            95      0      0      0   100%
+app\schemas\governance.py          77      0      0      0   100%
+app\services\__init__.py            0      0      0      0   100%
+app\services\accounts.py          230     13     98     14    92%   105, 155, 158->161, 223->229, 257->263, 286->289, 316, 334->342, 338->342, 358-364, 387->389, 391, 414, 439
+app\services\airlock.py           175      7     64      4    95%   236, 238, 281, 369-372
+app\services\analysis.py          291     19    128     18    91%   59, 63-64, 138, 174, 178, 180, 185->182, 200-201, 207, 261, 282, 284, 310, 312, 335, 336->327, 347, 441, 443
+app\services\audit.py             171     11     84     12    91%   74-75, 135, 137, 141, 190->192, 218, 224, 232, 236->239, 249, 324->337, 332-333, 334->337
+app\services\governance.py        204      5     82      9    95%   58, 60, 82, 296->306, 302->306, 307, 382->386, 391->395, 420
+app\services\intake.py            443     28    196     25    92%   92, 105, 162-163, 175-176, 285, 324, 328, 450, 452, 459, 470, 526->528, 552, 579->582, 612-613, 620, 648-649, 677, 685-687, 698->702, 700->702, 815, 825->821, 860, 867, 870, 876->864, 881->886, 884
+app\services\notifications.py      34      0      6      1    98%   19->exit
+app\services\processing.py        285      9    154     14    95%   65, 69->71, 74->76, 136, 140, 142->134, 145->143, 165, 187->186, 221, 231-232, 238-239, 351->344, 353->344
+app\services\seed.py               28      6     14      2    67%   89-94, 100->97
+app\services\storage.py           163      4     44      6    95%   39->exit, 40->exit, 41->exit, 42->exit, 71-72, 89, 226
+app\services\translation.py        58      0     24      2    98%   62->exit, 63->exit
+TOTAL                            3800    144   1108    146    94%
+Required test coverage of 85.0% reached. Total coverage: 93.85%
+================== 82 passed, 1 warning in 151.65s (0:02:31) ==================
+
+Final Assignment 3 delivery pytest output excerpt at 9aeb9b1
+collecting ... collected 86 items
+
+tests/test_answer_translations.py::test_validate_single_answer_term_and_mymemory_unit PASSED [  1%]
+tests/test_answer_translations.py::test_answer_translations_end_to_end_proxy_audit_and_processing PASSED [  2%]
+tests/test_answer_translations.py::test_suggest_proxy_returns_503_when_upstream_fails PASSED [  3%]
+tests/test_answer_translations.py::test_option_b_import_preserves_existing_definitions_and_dict_keeps_suggestions_unaccepted PASSED [  4%]
+tests/test_answer_translations.py::test_deidentify_csv_bytes_rejects_hash_mode_and_keep_override PASSED [  5%]
+tests/test_answer_translations.py::test_alembic_0003_upgrade_and_downgrade PASSED [  6%]
+tests/test_answer_translations.py::test_translation_privacy_boundaries_type_upgrade_and_dictionary_redaction PASSED [  8%]
+tests/test_assignment3_compliance.py::test_intake_audit_and_retry_after_response_loss PASSED [  9%]
+tests/test_assignment3_compliance.py::test_scoped_request_boundaries_and_decision_audit PASSED [ 10%]
+tests/test_assignment3_compliance.py::test_explore_boundaries_and_all_chart_types PASSED [ 11%]
+tests/test_assignment3_compliance.py::test_explore_requires_approval_readiness_and_safe_projection PASSED [ 12%]
+tests/test_assignment3_compliance.py::test_failed_processing_preserves_origin_and_rejects_retries PASSED [ 13%]
+tests/test_assignment3_compliance.py::test_download_permissions_and_revocation_audit PASSED [ 15%]
+tests/test_assignment3_compliance.py::test_prepare_and_process_require_an_existing_dataset PASSED [ 16%]
+tests/test_assignment3_critical_paths.py::test_project_scope_and_failed_reviews_leave_request_undecided PASSED [ 17%]
+tests/test_assignment3_critical_paths.py::test_workspace_membership_and_review_transition_guards PASSED [ 18%]
+tests/test_assignment3_critical_paths.py::test_local_worm_write_failure_leaves_no_partial_object[adapter-cleans] PASSED [ 19%]
+tests/test_assignment3_critical_paths.py::test_local_worm_write_failure_leaves_no_partial_object[already-removed] PASSED [ 20%]
+tests/test_assignment3_critical_paths.py::test_s3_provider_failure_keeps_conditional_write_and_propagates PASSED [ 22%]
+tests/test_assignment3_critical_paths.py::test_s3_bucket_initialization_uses_region_and_handles_creation_race[us-east-1] PASSED [ 23%]
+tests/test_assignment3_critical_paths.py::test_s3_bucket_initialization_uses_region_and_handles_creation_race[us-west-2] PASSED [ 24%]
+tests/test_assignment3_critical_paths.py::test_identifier_configuration_and_filters_fail_without_publication PASSED [ 25%]
+tests/test_assignment3_critical_paths.py::test_processing_uses_stored_ids_and_current_identifier_classification PASSED [ 26%]
+tests/test_assignment3_critical_paths.py::test_reclassified_field_stays_out_of_analysis_with_prior_answer_translation PASSED [ 27%]
+tests/test_assignment3_critical_paths.py::test_explicit_dictionary_translation_requires_text PASSED [ 29%]
+tests/test_assignment3_critical_paths.py::test_structural_intake_failure_retains_origin_and_declines_processing[empty-header] PASSED [ 30%]
+tests/test_assignment3_critical_paths.py::test_structural_intake_failure_retains_origin_and_declines_processing[truncated-row] PASSED [ 31%]
+tests/test_assignment3_critical_paths.py::test_dataset_checker_rejects_duplicate_headers PASSED [ 32%]
+tests/test_assignment3_critical_paths.py::test_rate_limit_expires_slots_and_uses_peer_if_forwarding_header_is_blank PASSED [ 33%]
+tests/test_assignment3_critical_paths.py::test_rate_limit_uses_first_address_from_proxy_forwarded_list PASSED [ 34%]
+tests/test_assignment3_critical_paths.py::test_oidc_mode_hides_dev_login_and_verification_token_headers PASSED [ 36%]
+tests/test_assignment3_critical_paths.py::test_browser_login_rejects_unknown_account_without_issuing_session PASSED [ 37%]
+tests/test_assignment3_critical_paths.py::test_explore_rejects_dataset_removed_after_approval_lookup PASSED [ 38%]
+tests/test_assignment3_critical_paths.py::test_explicit_docs_disable_hides_openapi_routes PASSED [ 39%]
+tests/test_assignment3_critical_paths.py::test_processing_rejects_origin_checksum_mismatch_without_analysis_write PASSED [ 40%]
+tests/test_assignment3_critical_paths.py::test_preparation_rechecks_dictionary_against_existing_analysis PASSED [ 41%]
+tests/test_assignment3_critical_paths.py::test_download_and_export_reject_missing_stale_or_invalid_resources PASSED [ 43%]
+tests/test_assignment3_critical_paths.py::test_upload_boundary_rejects_other_signature_and_keeps_safe_filename PASSED [ 44%]
+tests/test_coverage_and_edge_cases.py::test_local_and_inmemory_worm_storage_branches PASSED [ 45%]
+tests/test_coverage_and_edge_cases.py::test_s3_worm_storage_mocked_client PASSED [ 46%]
+tests/test_coverage_and_edge_cases.py::test_processing_normalization_and_translation_helpers PASSED [ 47%]
+tests/test_coverage_and_edge_cases.py::test_cohort_filter_operators_and_charts_api PASSED [ 48%]
+tests/test_coverage_and_edge_cases.py::test_outbound_airlock_reject_revoke_and_json_export PASSED [ 50%]
+tests/test_coverage_and_edge_cases.py::test_governance_edge_cases_deid_mode_and_auth_endpoints PASSED [ 51%]
+tests/test_dar_details.py::test_download_requested_is_saved_and_titles_are_listed PASSED [ 52%]
+tests/test_dar_details.py::test_download_requested_defaults_to_false PASSED [ 53%]
+tests/test_dar_details.py::test_get_one_access_request_respects_project_membership PASSED [ 54%]
+tests/test_dar_details.py::test_alembic_0004_upgrade_and_downgrade PASSED [ 55%]
+tests/test_handoff_alignment.py::test_download_audit_receipt_and_scoped_verification PASSED [ 56%]
+tests/test_handoff_alignment.py::test_scoped_activity_and_download_history_endpoints PASSED [ 58%]
+tests/test_handoff_alignment.py::test_account_onboarding_invitations_verification_review_and_profile PASSED [ 59%]
+tests/test_handoff_alignment.py::test_server_side_disclosure_coordinator_ownership_and_project_dictionary PASSED [ 60%]
+tests/test_handoff_alignment.py::test_stable_view_pagination_and_iso_date_range_filters PASSED [ 61%]
+tests/test_handoff_alignment.py::test_cookie_csrf_protection_and_oidc_callback PASSED [ 62%]
+tests/test_identifier_marks.py::test_unmarking_an_identifier_requires_an_audited_reason PASSED [ 63%]
+tests/test_identifier_marks.py::test_marking_after_analysis_ready_forces_reprocess_and_blocks_access PASSED [ 65%]
+tests/test_identifier_marks.py::test_dictionary_import_cannot_unmark_identifiers PASSED [ 66%]
+tests/test_identifier_marks.py::test_dictionary_import_marking_after_analysis_ready_forces_reprocess PASSED [ 67%]
+tests/test_prepare_gate.py::test_processing_requires_prepare_first PASSED [ 68%]
+tests/test_prepare_gate.py::test_only_owning_coordinator_or_admin_can_prepare PASSED [ 69%]
+tests/test_security_hardening.py::test_cross_coordinator_idempotency_key_blocked PASSED [ 70%]
+tests/test_security_hardening.py::test_min_cohort_size_enforced_on_outbound_airlock_view_and_direct_download PASSED [ 72%]
+tests/test_security_hardening.py::test_production_startup_fail_fast_and_hsts PASSED [ 73%]
+tests/test_security_hardening.py::test_csv_formula_injection_neutralized_while_preserving_negative_numbers PASSED [ 74%]
+tests/test_security_hardening.py::test_bounded_upload_limits_and_rate_limiting PASSED [ 75%]
+tests/test_security_hardening.py::test_local_term_state_guards_and_process_blocks_unresolved_terms PASSED [ 76%]
+tests/test_security_hardening.py::test_auth_failure_logout_audit_pkce_and_boolean_filters PASSED [ 77%]
+tests/test_spa_serving.py::test_spa_serving_and_api_isolation PASSED     [ 79%]
+tests/test_spa_serving.py::test_default_api_only_mode_keeps_json_root_banner PASSED [ 80%]
+tests/test_spa_serving.py::test_missing_frontend_dist_dir_falls_back_cleanly_to_api_mode PASSED [ 81%]
+tests/test_sprint1_intake.py::test_s1_ut_01_and_02_put_new_soft_worm_both_branches PASSED [ 82%]
+tests/test_sprint1_intake.py::test_s1_ut_03_and_04_dataset_check_boundaries PASSED [ 83%]
+tests/test_sprint1_intake.py::test_s1_ut_05_and_06_audit_record_actor_validation PASSED [ 84%]
+tests/test_sprint1_intake.py::test_s1_ut_07_and_08_role_mapping_and_upload_auth PASSED [ 86%]
+tests/test_sprint1_intake.py::test_s1_it_01_02_03_04_05_06_intake_and_check_end_to_end PASSED [ 87%]
+tests/test_sprint1_intake.py::test_s1_rt_03_idempotency_double_submit_retry PASSED [ 88%]
+tests/test_sprint1_intake.py::test_s1_sec_01_02_03_and_pt_01 PASSED      [ 89%]
+tests/test_sprint2_governance.py::test_s2_ut_01_and_02_local_term_validation PASSED [ 90%]
+tests/test_sprint2_governance.py::test_s2_ut_03_and_04_deidentify_transform_branches PASSED [ 91%]
+tests/test_sprint2_governance.py::test_s2_ut_07_and_08_access_request_and_review_decisions PASSED [ 93%]
+tests/test_sprint2_governance.py::test_s2_ut_05_blocking_deid_error_sets_process_failed PASSED [ 94%]
+tests/test_sprint2_governance.py::test_failed_reprocess_keeps_last_good_analysis_copy PASSED [ 95%]
+tests/test_sprint2_governance.py::test_s2_full_context_process_prepare_and_dar_governance PASSED [ 96%]
+tests/test_sprint3_analysis_airlock.py::test_s3_ut_04_05_06_07_08_filters_charts_and_download_gate PASSED [ 97%]
+tests/test_sprint3_analysis_airlock.py::test_s3_explore_cohort_charts_and_security PASSED [ 98%]
+tests/test_sprint3_analysis_airlock.py::test_s3_gated_download_outbound_airlock_revocation_and_audit_csv PASSED [100%]
+
+Coverage columns: Stmts Miss Branch BrPart Cover Missing
+app\api\__init__.py                 0      0      0      0   100%
+app\api\deps.py                    36      3      6      0    93%   32, 37, 64
+app\api\v1\__init__.py             12      0      0      0   100%
+app\api\v1\access_requests.py      70      0     10      1    99%   64->67
+app\api\v1\accounts.py             54      0      4      0   100%
+app\api\v1\airlock.py              38      0      0      0   100%
+app\api\v1\analysis.py             38      0      0      0   100%
+app\api\v1\audit.py                40      0      0      0   100%
+app\api\v1\auth.py                168      5     42      6    95%   138->151, 149-150, 178->180, 292, 301->303, 344, 361
+app\api\v1\datasets.py            165      2     30      3    97%   372, 373->377, 375
+app\api\v1\health.py               17      0      0      0   100%
+app\api\v1\projects.py             34      0      0      0   100%
+app\core\__init__.py                0      0      0      0   100%
+app\core\config.py                 56      0      2      0   100%
+app\core\exceptions.py             41      2      4      2    91%   20, 22
+app\core\rate_limit.py             37      1     10      1    96%   31
+app\core\security.py              123     16     58     15    80%   42->41, 61->exit, 73, 93, 113, 122, 127->133, 129->131, 132, 135, 147-154, 175, 182->191, 184->191, 186
+app\main.py                       132      6     48      3    95%   47, 72, 84-88
+app\models\__init__.py              0      0      0      0   100%
+app\models\entities.py            265      0      0      0   100%
+app\schemas\__init__.py             0      0      0      0   100%
+app\schemas\accounts.py            48      0      0      0   100%
+app\schemas\airlock.py             30      0      0      0   100%
+app\schemas\analysis.py            68      0      0      0   100%
+app\schemas\audit.py               46      0      0      0   100%
+app\schemas\auth.py                28      0      0      0   100%
+app\schemas\datasets.py            95      0      0      0   100%
+app\schemas\governance.py          77      0      0      0   100%
+app\services\__init__.py            0      0      0      0   100%
+app\services\accounts.py          230     13     98     12    92%   105, 155, 158->161, 286->289, 316, 334->342, 338->342, 358-364, 387->389, 391, 414, 439
+app\services\airlock.py           175      7     64      4    95%   236, 238, 281, 369-372
+app\services\analysis.py          291     18    128     17    92%   59, 63-64, 138, 174, 178, 180, 185->182, 200-201, 207, 282, 284, 310, 312, 335, 336->327, 347, 441, 443
+app\services\audit.py             171     11     84     12    91%   74-75, 135, 137, 141, 190->192, 218, 224, 232, 236->239, 249, 324->337, 332-333, 334->337
+app\services\governance.py        204      5     82      9    95%   58, 60, 82, 296->306, 302->306, 307, 382->386, 391->395, 420
+app\services\intake.py            443     28    196     25    92%   92, 105, 162-163, 175-176, 285, 324, 328, 450, 452, 459, 470, 526->528, 552, 579->582, 612-613, 620, 648-649, 677, 685-687, 698->702, 700->702, 815, 825->821, 860, 867, 870, 876->864, 881->886, 884
+app\services\notifications.py      34      0      6      1    98%   19->exit
+app\services\processing.py        285      9    154     14    95%   65, 69->71, 74->76, 136, 140, 142->134, 145->143, 165, 187->186, 221, 231-232, 238-239, 351->344, 353->344
+app\services\seed.py               28      6     14      2    67%   89-94, 100->97
+app\services\storage.py           163      4     44      6    95%   39->exit, 40->exit, 41->exit, 42->exit, 71-72, 89, 226
+app\services\translation.py        58      0     24      2    98%   62->exit, 63->exit
+TOTAL                            3800    136   1108    135    94%
+Required test coverage of 85.0% reached. Total coverage: 94.23%
+================== 86 passed, 1 warning in 70.72s (0:01:10) ===================

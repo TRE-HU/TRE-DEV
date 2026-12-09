@@ -1,0 +1,368 @@
+{
+  "application_revision": "9aeb9b195633f94b1e97995aeb8949a6916c4b24",
+  "backend_dependency_audit": {
+    "tool": "pip-audit 2.10.1",
+    "advisory_service": "OSV",
+    "dependencies_audited": 14,
+    "dependencies_skipped": 0,
+    "raw_findings": 48,
+    "unique_package_advisory_pairs": 25,
+    "packages": [
+      {
+        "name": "python-multipart",
+        "version": "0.0.19",
+        "raw_findings": 14,
+        "advisories": [
+          {
+            "id": "PYSEC-2026-1852",
+            "aliases": [
+              "CVE-2026-24486",
+              "GHSA-wp53-j4wj-2cfg"
+            ],
+            "reported_fix_versions": [
+              "0.0.22"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3036",
+            "aliases": [
+              "CVE-2026-53539",
+              "GHSA-5rvq-cxj2-64vf"
+            ],
+            "reported_fix_versions": [
+              "0.0.30"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3037",
+            "aliases": [
+              "CVE-2026-53538",
+              "GHSA-6jv3-5f52-599m"
+            ],
+            "reported_fix_versions": [
+              "0.0.30"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3038",
+            "aliases": [
+              "CVE-2026-40347",
+              "GHSA-mj87-hwqh-73pj"
+            ],
+            "reported_fix_versions": [
+              "0.0.26"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3039",
+            "aliases": [
+              "CVE-2026-42561",
+              "GHSA-pp6c-gr5w-3c5g"
+            ],
+            "reported_fix_versions": [
+              "0.0.27"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3040",
+            "aliases": [
+              "CVE-2026-53540",
+              "GHSA-v9pg-7xvm-68hf"
+            ],
+            "reported_fix_versions": [
+              "0.0.31"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3041",
+            "aliases": [
+              "CVE-2026-53537",
+              "GHSA-vffw-93wf-4j4q"
+            ],
+            "reported_fix_versions": [
+              "0.0.30"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "pyjwt",
+        "version": "2.10.1",
+        "raw_findings": 32,
+        "advisories": [
+          {
+            "id": "GHSA-pxh4-856f-4h89",
+            "aliases": [],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2025-183",
+            "aliases": [
+              "CVE-2025-45768"
+            ],
+            "reported_fix_versions": []
+          },
+          {
+            "id": "PYSEC-2026-120",
+            "aliases": [
+              "CVE-2026-32597",
+              "GHSA-752w-5fwx-jx9f"
+            ],
+            "reported_fix_versions": [
+              "2.12.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-175",
+            "aliases": [
+              "CVE-2026-48522",
+              "GHSA-993g-76c3-p5m4"
+            ],
+            "reported_fix_versions": [
+              "2.13.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-176",
+            "aliases": [
+              "CVE-2026-48523",
+              "GHSA-jq35-7prp-9v3f"
+            ],
+            "reported_fix_versions": [
+              "2.12.1",
+              "2.13.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-177",
+            "aliases": [
+              "CVE-2026-48524",
+              "GHSA-fhv5-28vv-h8m8"
+            ],
+            "reported_fix_versions": [
+              "2.13.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-178",
+            "aliases": [
+              "CVE-2026-48525",
+              "GHSA-w7vc-732c-9m39"
+            ],
+            "reported_fix_versions": [
+              "2.13.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-179",
+            "aliases": [
+              "CVE-2026-48526",
+              "GHSA-xgmm-8j9v-c9wx"
+            ],
+            "reported_fix_versions": [
+              "2.13.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4140",
+            "aliases": [
+              "CVE-2026-101917",
+              "GHSA-2gx3-rcp4-g85q"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4141",
+            "aliases": [
+              "CVE-2026-101918",
+              "GHSA-42vr-xj54-vc7v"
+            ],
+            "reported_fix_versions": [
+              "2.15.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4144",
+            "aliases": [
+              "CVE-2026-102267",
+              "GHSA-9v7f-9g4p-ffgj"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4145",
+            "aliases": [
+              "CVE-2026-102268",
+              "GHSA-ffc3-869f-jxw9"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4147",
+            "aliases": [
+              "CVE-2026-102269",
+              "GHSA-hxm8-2xgr-2p9m"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4148",
+            "aliases": [
+              "CVE-2026-102270",
+              "GHSA-jwrc-g2q2-pq5p"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4149",
+            "aliases": [
+              "CVE-2026-102271",
+              "GHSA-p4g4-x82p-q773"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4152",
+            "aliases": [
+              "CVE-2026-102274",
+              "GHSA-w6j9-cwv2-h6wq"
+            ],
+            "reported_fix_versions": [
+              "2.14.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-4183",
+            "aliases": [
+              "CVE-2026-102275",
+              "GHSA-x33g-cr3x-6449"
+            ],
+            "reported_fix_versions": [
+              "2.15.0"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "pytest",
+        "version": "8.3.4",
+        "raw_findings": 2,
+        "advisories": [
+          {
+            "id": "PYSEC-2026-1845",
+            "aliases": [
+              "CVE-2025-71176",
+              "GHSA-6w46-j5rx-g56g"
+            ],
+            "reported_fix_versions": [
+              "9.0.3"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "frontend_dependency_audit": {
+    "tool": "npm audit 10.9.2",
+    "registry": "public npm registry",
+    "evidence": [
+      "15 silly audit report {}",
+      "20 verbose exit 0"
+    ]
+  },
+  "bandit": {
+    "version": "1.9.4",
+    "path": "backend/app",
+    "errors": 0,
+    "findings": [
+      {
+        "filename": "backend/app/api/v1/auth.py",
+        "line_number": 149,
+        "test_id": "B110",
+        "issue_severity": "LOW",
+        "issue_confidence": "HIGH"
+      },
+      {
+        "filename": "backend/app/core/config.py",
+        "line_number": 8,
+        "test_id": "B105",
+        "issue_severity": "LOW",
+        "issue_confidence": "MEDIUM"
+      },
+      {
+        "filename": "backend/app/services/airlock.py",
+        "line_number": 347,
+        "test_id": "B101",
+        "issue_severity": "LOW",
+        "issue_confidence": "HIGH"
+      },
+      {
+        "filename": "backend/app/services/analysis.py",
+        "line_number": 270,
+        "test_id": "B101",
+        "issue_severity": "LOW",
+        "issue_confidence": "HIGH"
+      },
+      {
+        "filename": "backend/app/services/intake.py",
+        "line_number": 359,
+        "test_id": "B101",
+        "issue_severity": "LOW",
+        "issue_confidence": "HIGH"
+      },
+      {
+        "filename": "backend/app/services/processing.py",
+        "line_number": 405,
+        "test_id": "B101",
+        "issue_severity": "LOW",
+        "issue_confidence": "HIGH"
+      }
+    ]
+  },
+  "scoped_secret_patterns": {
+    "tracked_text_files": 207,
+    "private_key_marker_matches": 0,
+    "aws_access_key_matches": 0,
+    "github_token_matches": 0
+  },
+  "github_ci": {
+    "run_id": 48182953286,
+    "revision": "9aeb9b195633f94b1e97995aeb8949a6916c4b24",
+    "url": "https://github.com/TRE-HU/TRE-DEV/actions/runs/48182953286",
+    "event": "push",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Backend Test & Coverage",
+        "conclusion": "success"
+      },
+      {
+        "name": "Frontend Type-Check, Lint, Unit & Production Bundle Gate",
+        "conclusion": "success"
+      },
+      {
+        "name": "Full-Stack Integration & Playwright Adapter Smoke",
+        "conclusion": "success"
+      },
+      {
+        "name": "Build Full-Stack Image & Deploy to AWS DEV",
+        "conclusion": "success"
+      }
+    ],
+    "retained_artifacts": 0
+  }
+}
