@@ -45,7 +45,7 @@ Terraform lives in `infra/`: reusable `modules/` and `environments/dev/` (root +
 | TRE application (modular monolith) | `modules/compute` + `modules/registry` (`aws_ecr_repository`) | 1 container |
 | Kubernetes Deployment/Service | Docker Compose on the VM (cost scale-down from k3s/EKS) | 1 node |
 | PostgreSQL metadata + audit | `modules/database` → `postgres:16-alpine` on the VM | 1 container, volume, not public |
-| Object storage / WORM vault | Local-disk vault on the VM, set by the `app.yml` deploy (`TRE_STORAGE_BACKEND=local`). `modules/objectstore` still provisions a MinIO container, which the app does not use yet | `/opt/tre/vault`, not public |
+| Object storage / WORM vault | Local-disk vault on the VM, set by the `app.yml` deploy (`TRE_STORAGE_BACKEND=local`). `modules/objectstore` still provisions a MinIO container that holds nothing; removing it is a known follow-up | `/opt/tre/vault`, not public |
 | Network / trust boundary | `modules/network` VPC + public subnet + SG | 10.0.0.0/16 |
 | GitHub Actions → AWS | `modules/oidc` IAM OIDC provider + role (no access keys) | trust limited to `TRE-HU/TRE-DEV` |
 | Terraform remote state | `infra/bootstrap` S3 + `use_lockfile` | `ghtre-dev-tfstate` |
