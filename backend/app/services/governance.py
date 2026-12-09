@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from datetime import date
+from typing import Any
+
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.exceptions import (
     DomainValidationError,
     ForbiddenError,
@@ -15,6 +20,7 @@ from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import (
     AccessRequest,
     AccessRequestStatus,
+    AuditRecord,
     Dataset,
     DatasetStatus,
     NotificationRecord,
@@ -245,6 +251,7 @@ class GovernanceService:
                 )
             ).all()
         )
+        approved = [r for r in approved if not r.access_expired]
         if not approved:
             return
 
@@ -310,18 +317,26 @@ class GovernanceService:
             )
             raise
 
-        existing_open = db.scalar(
-            select(AccessRequest).where(
-                AccessRequest.project_id == project_id,
-                AccessRequest.dataset_id == dataset_id,
-                AccessRequest.status.in_(
-                    [
-                        AccessRequestStatus.SUBMITTED.value,
-                        AccessRequestStatus.IN_REVIEW.value,
-                        AccessRequestStatus.APPROVED.value,
-                    ]
-                ),
-            )
+        # An expired approval no longer counts as open, so the researcher can ask again
+        existing_open = next(
+            (
+                r
+                for r in db.scalars(
+                    select(AccessRequest).where(
+                        AccessRequest.project_id == project_id,
+                        AccessRequest.dataset_id == dataset_id,
+                        AccessRequest.status.in_(
+                            [
+                                AccessRequestStatus.SUBMITTED.value,
+                                AccessRequestStatus.IN_REVIEW.value,
+                                AccessRequestStatus.APPROVED.value,
+                            ]
+                        ),
+                    )
+                ).all()
+                if not r.access_expired
+            ),
+            None,
         )
         if existing_open is not None:
             raise StateConflictError(
@@ -461,6 +476,7 @@ class GovernanceService:
         decision: str,
         reason: str | None = None,
         download_allowed: bool = False,
+        approved_until: date | None = None,
     ) -> tuple[AccessRequest, TransferReceipt | None, NotificationRecord]:
         """UC-7 Custodian approve/deny/revoke with Transfer Receipt on approval + async Notification."""
         # A01:2025 — strictly Custodian or Admin; researchers can NEVER approve their own request
@@ -480,6 +496,12 @@ class GovernanceService:
                 db.commit()
             raise
 
+        if approved_until is not None:
+            if new_status != AccessRequestStatus.APPROVED:
+                raise DomainValidationError("approved_until can only be set when approving a request")
+            if approved_until < utcnow().date():
+                raise DomainValidationError("approved_until cannot be in the past")
+
         if new_status in {AccessRequestStatus.APPROVED, AccessRequestStatus.DENIED}:
             if req.status not in {AccessRequestStatus.SUBMITTED.value, AccessRequestStatus.IN_REVIEW.value}:
                 raise StateConflictError(f"AccessRequest is already finalized with status '{req.status}'")
@@ -492,6 +514,8 @@ class GovernanceService:
         req.decision_reason = clean_reason
         req.decided_at = utcnow()
         req.download_allowed = bool(download_allowed) if new_status == AccessRequestStatus.APPROVED else False
+        if new_status == AccessRequestStatus.APPROVED:
+            req.approved_until = approved_until
 
         receipt: TransferReceipt | None = None
         if new_status == AccessRequestStatus.APPROVED:
@@ -532,6 +556,7 @@ class GovernanceService:
                 "dataset_id": req.dataset_id,
                 "requester_id": req.requester_id,
                 "download_allowed": req.download_allowed,
+                "approved_until": req.approved_until.isoformat() if req.approved_until else None,
                 "reason": clean_reason,
                 "transfer_receipt_id": receipt.receipt_id if receipt else None,
             },
@@ -539,6 +564,8 @@ class GovernanceService:
 
         # Async notification (A7 fork/join, TRE-18)
         msg = f"Access request {req.request_id} for dataset {req.dataset_id} was {new_status.value}."
+        if new_status == AccessRequestStatus.APPROVED and req.approved_until:
+            msg += f" Access ends after {req.approved_until.isoformat()} (UTC)."
         if clean_reason:
             msg += f" Note: {clean_reason}"
         notif = self.notifications.notify(db, req.requester_id, action_name, msg)
@@ -550,6 +577,101 @@ class GovernanceService:
         db.refresh(notif)
         return req, receipt, notif
 
+    # ---------- Data-use agreement (accepted once per user, project, dataset and terms version) ----------
+
+    @staticmethod
+    def _data_use_acceptance(
+        db: Session, user_id: str, project_id: str, dataset_id: str, version: str
+    ) -> AuditRecord | None:
+        rows = db.scalars(
+            select(AuditRecord)
+            .where(
+                AuditRecord.action == "data_use_accepted",
+                AuditRecord.actor_id == user_id,
+                AuditRecord.resource_type == "dataset",
+                AuditRecord.resource_id == dataset_id,
+            )
+            .order_by(desc(AuditRecord.at))
+        ).all()
+        for row in rows:
+            details = json.loads(row.details_json or "{}")
+            if details.get("project_id") == project_id and details.get("terms_version") == version:
+                return row
+        return None
+
+    def data_use_status(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        settings: Settings,
+    ) -> dict[str, Any]:
+        """The current terms and whether this user has accepted them for this project and dataset."""
+        self.assert_project_data_access(db, principal, project_id)
+        accepted = self._data_use_acceptance(
+            db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version
+        )
+        return {
+            "project_id": project_id,
+            "dataset_id": dataset_id,
+            "required": settings.require_data_use_agreement,
+            "terms_version": settings.data_use_terms_version,
+            "terms": settings.data_use_terms_text,
+            "accepted": accepted is not None,
+            "accepted_at": accepted.at if accepted is not None else None,
+        }
+
+    def accept_data_use(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        terms_version: str,
+        settings: Settings,
+    ) -> dict[str, Any]:
+        """Record that this user accepts the current terms (once; repeating it changes nothing)."""
+        self.assert_project_data_access(db, principal, project_id)
+        if self.get_approved_request(db, project_id=project_id, dataset_id=dataset_id) is None:
+            raise ForbiddenError("Data-use terms can only be accepted for a dataset your project is approved to use")
+        if (terms_version or "").strip() != settings.data_use_terms_version:
+            raise StateConflictError(
+                f"The data-use terms have changed (current version {settings.data_use_terms_version}); "
+                "read the current terms and accept them again"
+            )
+        if self._data_use_acceptance(db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version) is None:
+            AuditService.record(
+                db,
+                action="data_use_accepted",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=dataset_id,
+                details={"project_id": project_id, "terms_version": settings.data_use_terms_version},
+            )
+            db.commit()
+        return self.data_use_status(db, principal, project_id, dataset_id, settings)
+
+    def assert_data_use_accepted(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        settings: Settings,
+    ) -> None:
+        """When the agreement is switched on, Explore, charts, downloads and exports need accepted terms."""
+        if not settings.require_data_use_agreement:
+            return
+        if self._data_use_acceptance(
+            db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version
+        ) is None:
+            raise ForbiddenError(
+                "Accept the data-use terms for this project and dataset before using the data "
+                f"(version {settings.data_use_terms_version})"
+            )
+
     def get_approved_request(
         self,
         db: Session,
@@ -557,7 +679,11 @@ class GovernanceService:
         project_id: str,
         dataset_id: str,
     ) -> AccessRequest | None:
-        """Return latest Approved AccessRequest for (project_id, dataset_id), or None."""
+        """Return the latest unexpired Approved AccessRequest for (project_id, dataset_id), or None.
+
+        An approval past its approved_until date counts as no approval, so Explore, charts, the
+        dictionary and downloads are refused exactly as if access had never been granted.
+        """
         stmt = (
             select(AccessRequest)
             .where(
@@ -567,7 +693,7 @@ class GovernanceService:
             )
             .order_by(desc(AccessRequest.decided_at))
         )
-        return db.scalar(stmt)
+        return next((r for r in db.scalars(stmt).all() if not r.access_expired), None)
 
     def list_transfer_receipts(
         self, db: Session, principal: AuthenticatedPrincipal, project_id: str

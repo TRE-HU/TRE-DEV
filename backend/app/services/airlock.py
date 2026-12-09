@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.core.exceptions import (
     DomainValidationError,
     ForbiddenError,
@@ -55,6 +56,7 @@ def check_download_gate(access_request: AccessRequest | None) -> bool:
         return False
     return (
         access_request.status == AccessRequestStatus.APPROVED.value
+        and not access_request.access_expired
         and bool(access_request.download_allowed)
     )
 
@@ -67,7 +69,9 @@ class OutboundAirlockService:
         storage: ObjectStorage,
         governance: GovernanceService | None = None,
         notifications: NotificationDispatcher | None = None,
+        settings: Settings | None = None,
     ) -> None:
+        self.settings = settings or get_settings()
         self.storage = storage
         self.notifications = notifications or AsyncNotificationService()
         self.governance = governance or GovernanceService(notifications=self.notifications)
@@ -106,6 +110,23 @@ class OutboundAirlockService:
             raise ForbiddenError(
                 "Download forbidden: no approved AccessRequest with download permission for this project and dataset"
             )
+
+        try:
+            self.governance.assert_data_use_accepted(db, principal, project_id, dataset_id, self.settings)
+        except ForbiddenError:
+            AuditService.record(
+                db,
+                action="download_denied",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=dataset_id,
+                file_name=ds.file_name,
+                outcome="denied",
+                details={"project_id": project_id, "reason": "Data-use terms not accepted"},
+                commit=True,
+            )
+            raise
 
         if ds.status != DatasetStatus.ANALYSIS_READY.value or not ds.analysis_object_id:
             raise StateConflictError("Download unavailable: dataset is not AnalysisReady")
@@ -187,6 +208,7 @@ class OutboundAirlockService:
         approved_req = self.governance.get_approved_request(db, project_id=project_id, dataset_id=dataset_id)
         if approved_req is None:
             raise ForbiddenError("Cannot request outbound export without approved project access")
+        self.governance.assert_data_use_accepted(db, principal, project_id, dataset_id, self.settings)
 
         ds = db.get(Dataset, dataset_id)
         if ds is None or ds.status != DatasetStatus.ANALYSIS_READY.value:
@@ -399,6 +421,9 @@ class OutboundAirlockService:
                 commit=True,
             )
             raise ForbiddenError("Outbound airlock download forbidden: approval missing or revoked")
+        self.governance.assert_data_use_accepted(
+            db, principal, export_req.project_id, export_req.dataset_id, self.settings
+        )
 
         ds = db.get(Dataset, export_req.dataset_id)
         if ds is None or ds.status != DatasetStatus.ANALYSIS_READY.value or not ds.analysis_object_id:

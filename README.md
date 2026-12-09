@@ -18,7 +18,7 @@ Instructor access: GitHub user [eawilli24](https://github.com/eawilli24) (`eric@
 
 ## Provider
 
-**AWS.** The submitted architecture is Kubernetes; this assignment runs the same modules on free-tier sizing: one `t3.micro` EC2, Docker Compose, ECR, and S3 for Terraform state. k3s/EKS and RDS would leave the free tier. PostgreSQL and MinIO run as containers on the VM, not as RDS or S3 for app data. No custom domain.
+**AWS.** The submitted architecture is Kubernetes; this assignment runs the same modules on free-tier sizing: one `t3.micro` EC2, Docker Compose, ECR, and S3 for Terraform state. k3s/EKS and RDS would leave the free tier. PostgreSQL runs as a container on the VM, not as RDS. Uploaded files are kept in the write-once vault on the VM's disk (`TRE_STORAGE_BACKEND=local`, mounted at `/opt/tre/vault`), not in S3. The app also supports an S3-compatible vault (`TRE_STORAGE_BACKEND=s3`, for example MinIO), but the deployed app does not use it. No custom domain.
 
 ## Cloud environments (AWS isolation)
 
@@ -45,7 +45,7 @@ Terraform lives in `infra/`: reusable `modules/` and `environments/dev/` (root +
 | TRE application (modular monolith) | `modules/compute` + `modules/registry` (`aws_ecr_repository`) | 1 container |
 | Kubernetes Deployment/Service | Docker Compose on the VM (cost scale-down from k3s/EKS) | 1 node |
 | PostgreSQL metadata + audit | `modules/database` → `postgres:16-alpine` on the VM | 1 container, volume, not public |
-| Object storage / WORM vault | `modules/objectstore` → MinIO on the VM | 1 container, volume, not public |
+| Object storage / WORM vault | Local-disk vault on the VM, set by the `app.yml` deploy (`TRE_STORAGE_BACKEND=local`). `modules/objectstore` still provisions a MinIO container that the app is not configured to use; removing it is a known follow-up | `/opt/tre/vault`, not public |
 | Network / trust boundary | `modules/network` VPC + public subnet + SG | 10.0.0.0/16 |
 | GitHub Actions → AWS | `modules/oidc` IAM OIDC provider + role (no access keys) | trust limited to `TRE-HU/TRE-DEV` |
 | Terraform remote state | `infra/bootstrap` S3 + `use_lockfile` | `ghtre-dev-tfstate` |

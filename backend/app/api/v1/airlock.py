@@ -5,7 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_notification_service, get_storage
+from app.api.deps import get_app_settings, get_current_user, get_notification_service, get_storage
+from app.core.config import Settings
 from app.core.database import get_db
 from app.core.security import AuthenticatedPrincipal
 from app.schemas.airlock import (
@@ -33,8 +34,9 @@ def download_gated_analysis(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> Response:
-    svc = OutboundAirlockService(storage=storage)
+    svc = OutboundAirlockService(storage=storage, settings=settings)
     payload = svc.download_gated_analysis_dataset(
         db, principal, project_id=project_id, dataset_id=dataset_id
     )
@@ -62,8 +64,9 @@ def request_outbound_export(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> OutboundAirlockOut:
-    svc = OutboundAirlockService(storage=storage)
+    svc = OutboundAirlockService(storage=storage, settings=settings)
     rec = svc.request_outbound_export(
         db,
         principal,
@@ -87,8 +90,9 @@ def list_outbound_exports(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> list[OutboundAirlockOut]:
-    svc = OutboundAirlockService(storage=storage)
+    svc = OutboundAirlockService(storage=storage, settings=settings)
     recs = svc.list_outbound_exports(db, principal, project_id=project_id, status=status)
     return [OutboundAirlockOut.model_validate(r) for r in recs]
 
@@ -121,8 +125,9 @@ def review_outbound_export(
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
     notifs: AsyncNotificationService = Depends(get_notification_service),
+    settings: Settings = Depends(get_app_settings),
 ) -> OutboundAirlockReviewOut:
-    svc = OutboundAirlockService(storage=storage, notifications=notifs)
+    svc = OutboundAirlockService(storage=storage, notifications=notifs, settings=settings)
     rec, notif = svc.review_outbound_export(
         db, principal, export_id, decision=body.decision, reason=body.reason
     )
@@ -148,8 +153,9 @@ def download_outbound_export(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> Response:
-    svc = OutboundAirlockService(storage=storage)
+    svc = OutboundAirlockService(storage=storage, settings=settings)
     payload = svc.download_outbound_export(db, principal, export_id)
     return Response(
         content=payload.data,

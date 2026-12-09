@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict
 
 
@@ -49,6 +49,8 @@ class AccessReviewDecision(BaseModel):
     decision: str  # approve | deny | revoke
     reason: str | None = None
     download_allowed: bool = False
+    # Optional last day of access (inclusive, UTC); only with "approve". Omit for no expiry.
+    approved_until: date | None = None
 
 
 class AccessRequestOut(BaseModel):
@@ -71,6 +73,8 @@ class AccessRequestOut(BaseModel):
     decision_reason: str | None = None
     decision_audit_reference: str | None = None
     decided_at: datetime | None = None
+    approved_until: date | None = None
+    access_expired: bool = False
     created_at: datetime
 
 
@@ -103,3 +107,17 @@ class AccessReviewResponse(BaseModel):
     access_request: AccessRequestOut
     transfer_receipt: TransferReceiptOut | None = None
     notification: NotificationOut
+
+
+class DataUseAgreementOut(BaseModel):
+    project_id: str
+    dataset_id: str
+    required: bool
+    terms_version: str
+    terms: str
+    accepted: bool
+    accepted_at: datetime | None = None
+
+
+class DataUseAcceptance(BaseModel):
+    terms_version: str

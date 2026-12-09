@@ -135,8 +135,9 @@ def create_chart(
     principal: AuthenticatedPrincipal = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: ObjectStorage = Depends(get_storage),
+    settings: Settings = Depends(get_app_settings),
 ) -> ChartResponse:
-    svc = AnalysisService(storage=storage)
+    svc = AnalysisService(storage=storage, settings=settings)
     spec, data = svc.create_chart(
         db,
         principal,
