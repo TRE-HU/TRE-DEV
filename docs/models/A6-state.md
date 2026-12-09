@@ -29,3 +29,13 @@ There is no transition that overwrites `originObjectId`. AnalysisReady writes a 
 | deIdentify | A7 |
 
 Explore requires AnalysisReady and an approved AccessRequest (`isApproved` in A4 UC-8).
+
+**Implementation note (December 2026):** The built system adds three behaviours that the diagram above does not show. The submitted diagram is left unchanged.
+
+| Transition in the built system | Why |
+|---|---|
+| `Checked --> Processing : process [prepared]` | UC-5 Prepare is the coordinator's step before processing (screen S-06), so `process` is guarded on a prepared dictionary. |
+| `AnalysisReady --> Checked : identifier mark changed / withdraw analysisObjectId` | A copy made with the old identifier marks is withdrawn. Explore, charts and download stop until the dataset is prepared and processed again (PP-5). |
+| `AnalysisReady --> Processing : process` and, on failure, `Processing --> AnalysisReady : deIdentify [re-process failed] / keep previous analysisObjectId` | Re-processing is allowed. If it fails, approved researchers keep the last good analysis copy. A first-time failure still ends in ProcessFailed. |
+
+`originObjectId` is still never overwritten.
