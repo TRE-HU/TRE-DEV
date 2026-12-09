@@ -94,6 +94,32 @@ def phq9_severity(total: int) -> str:
     return "Severe"
 
 
+def has_english_label(field: Any) -> bool:
+    """A field has an English label unless its label is blank, the raw column name, or the local-language text.
+
+    A dictionary import with an empty label column stores the raw column name (e.g. 'viral_load'), so that
+    counts as missing. A readable label such as 'Sex' or 'Age (years)' counts as English.
+    """
+    label = (getattr(field, "label", "") or "").strip()
+    if not label or label == (getattr(field, "field_name", "") or "").strip():
+        return False
+    source = (getattr(field, "source_label", "") or "").strip().lower()
+    return not (source and label.lower() == source)
+
+
+def needs_required_translation(field: Any) -> bool:
+    """A translation is required when it would be the only English text researchers see for a field.
+
+    Identifier columns are excluded because they are dropped before analysis.
+    """
+    return (
+        not getattr(field, "is_identifier", False)
+        and bool(getattr(field, "suggested_translation", None))
+        and not getattr(field, "translation_accepted", False)
+        and not has_english_label(field)
+    )
+
+
 SUPPORTED_IDENTIFIER_MODES: set[str] = {"drop"}
 
 
@@ -474,7 +500,15 @@ class ProcessingService:
         if not fields:
             raise DomainValidationError("Preparation blocked: dataset has no dictionary field definitions")
 
-        # TRE-08 / S2-IT-08: unaccepted machine suggestions are NOT exposed to researchers
+        # S2-UT-06 / S2-IT-05: an unaccepted *required* translation blocks readiness, naming the field
+        required_unaccepted = sorted(f.field_name for f in fields if needs_required_translation(f))
+        if required_unaccepted:
+            raise DomainValidationError(
+                "Preparation blocked: translation not accepted for field(s) with no English label: "
+                f"{', '.join(required_unaccepted)}. Accept the suggested translation or add an English label."
+            )
+
+        # TRE-08 / S2-IT-08: other unaccepted machine suggestions are NOT exposed to researchers
         unaccepted_translations = [
             f.field_name
             for f in fields
