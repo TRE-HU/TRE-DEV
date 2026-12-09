@@ -1,10 +1,14 @@
 # QA execution and requirements traceability
 
-December 8, 2026 · `qa-preparation` · `9aeb9b195633f94b1e97995aeb8949a6916c4b24`
+December 8, 2026 · isolated TRE-DEV/main retest at `e6eb1b183c8422a96e6ead0c12876a31904c4b8c`
 
 **Passed** means the cited assertion or local scenario ran successfully. **Failed** means an observed requirement mismatch. **Partially verified** means some required behavior has evidence. **Not tested** means the check was available but lacked current execution. **Blocked** means the target, service, or prerequisite was unavailable. **Not applicable** is limited to work deferred from this acceptance scope.
 
 ## Backend execution
+
+The `e6eb1b1` isolated run collected and passed **92 tests** with **0 failures, skips or errors** and one Starlette/AnyIO deprecation warning. The configured combined coverage gate passed at **94.27%**. Coverage.py measured **971/1,118 branches (86.85%)**, with 147 missing. The run used the merged upstream and supplemental tests. The targeted API and browser probes were outside the pytest count. [Targeted retest evidence](evidence/ASSIGNMENT3_EXECUTION.md#ade-fix-retest) · [Branch verification](BRANCH_COVERAGE_VERIFICATION.md)
+
+### Archived baseline at `9aeb9b1`
 
 HEAD was verified before testing. No separate Python or pytest process was visible before launch. The first full run used `python.exe -m pytest --cov=app --cov-branch --cov-report=term-missing -v` with a unique `COVERAGE_FILE` and returned 55 passes and 90.51%. While examining isolation, QA verified that `test_env` overrides SQLite and local storage per case, but several standalone lifespan tests invoke the global engine. The initial run reached the default repository-local SQLite path. The second full run isolated the global engine, default storage, fixture directories, coverage file, and pytest cache. The suite uses synthetic identities/data, local or in-memory storage, and mocked S3 and OIDC at the relevant test boundaries.
 
@@ -46,9 +50,13 @@ Four final-delivery tests cover the maintenance-deletion race, OIDC-mode suppres
 
 ## Frontend verification
 
+At `e6eb1b1`, the production build passed. Chrome used real loopback FastAPI, strict CSRF and a temporary SQLite database and local vault. The coordinator saved `Ndiyo` as `Yes` through the translation dialog. The API confirmed persistence. The pending dictionary field-label suggestion had no accept control on the tested screens, and pressing Prepare returned 200 while the field stayed unaccepted. [Current browser evidence](evidence/ASSIGNMENT3_EXECUTION.md#coordinator-browser-check)
+
+### Archived frontend verification at `9aeb9b1`
+
 TRE-QA initially lacked `node_modules`. The TRE-DEV and TRE-QA tracked lockfiles had the same SHA-256. Dependencies were copied into TRE-QA's ignored `frontend/node_modules`, and `npm.cmd ls --depth=0` passed there. The work used the TRE-QA sources and generated its own ignored `frontend/dist`. The restricted build initially failed when esbuild could not read its config path. The authorized rerun passed.
 
-| Current command in `frontend/` | Result and scope |
+| Archived command in `frontend/` | Result and scope |
 |---|---|
 | `npm.cmd test` | 14 passed. Analysis, roles, and answer handling. |
 | `npm.cmd run build -- --config tests/vite.config.ts` | TypeScript and production Vite build passed. The test Vite config isolates local environment files. The build used the FastAPI profile, same-origin `/api/v1`, `/api/v1/auth/login`, and the `tre_csrf` cookie name. |
@@ -59,16 +67,16 @@ The full 49-case Playwright suite, 18-case visual subset and assistive-technolog
 
 ## Original use cases and requirements
 
-The standalone Assignment 3 Sprint Test Plan referenced by the backend README was unavailable during the QA execution documented here. Sprint case IDs below are linked to assertions identified in the checked-in tests. Suite-level comments alone do not establish a result for every ID in a range. [A2 use cases](../models/A2-use-cases.md) · [A3 textual cases](../models/A3-textual-use-cases.md) · [Traceability matrix](../frontend/TRACEABILITY_MATRIX.md) · [Sprint plan reference](../../backend/README.md)
+The November 4 Assignment 3 Sprint Test Plan is now included. The prior baseline mapping below predates its recovery. The execution matrix records the original case verdicts. Sprint case IDs below are linked to assertions identified in the checked-in tests. Suite-level comments alone do not establish a result for every ID in a range. [A2 use cases](../models/A2-use-cases.md) · [A3 textual cases](../models/A3-textual-use-cases.md) · [Traceability matrix](../frontend/TRACEABILITY_MATRIX.md) · [Sprint plan reference](../../backend/README.md)
 
 | Original trace | Status | Current evidence |
 |---|---|---|
 | UC-1 Upload, UC-2 Check · PP-2 · R19/R28 · TRE-02/03/04/15 · S-03/S-04 | Passed locally | Sprint 1 `S1-IT-01`–`06` and `S1-RT-03` exercise upload/check, invalid shape, auth, overwrite and replay. The browser confirmed structural dimensions. [Sprint 1 tests](../../backend/tests/test_sprint1_intake.py) |
 | UC-3 Document local term · PP-3 · R19 · TRE-05 · S-05 | Passed locally | `S2-UT-01/02`, `S2-IT-03` and local-term state guards verify required definitions and a blocker before preparation. [Sprint 2 tests](../../backend/tests/test_sprint2_governance.py) · [Hardening tests](../../backend/tests/test_security_hardening.py) |
 | UC-4 Process/de-identify · PP-5 · R19/R21 · TRE-06 · S-06 | Partially verified | `S2-UT-03/04/05`, `S2-IT-01/04`, and identifier-mark cases passed. Local processing and withdrawal are covered. Coordinator identifier controls and deployed retention need evidence. [State verification](STATE_MACHINE_VERIFICATION.md) |
-| UC-5 Prepare · PP-1 · R06/R19 · TRE-07/08 · S-06 | Passed locally for initial gating | `S2-IT-05`, both new gate tests, coordinator scope, and the current browser run passed. A2 actor and A6 guard documentation need reconciliation. [Gate tests](../../backend/tests/test_prepare_gate.py) · [Defects](DEFECT_REGISTER.md) |
+| UC-5 Prepare · PP-1 · R06/R19 · TRE-07/08 · S-06 | Passed locally for initial gating | The initial Prepare gate and coordinator scope passed. S2-UT-06 and S2-IT-05 still fail the required field-translation check. A2 actor and A6 guard documentation need reconciliation. [Current browser evidence](evidence/ASSIGNMENT3_EXECUTION.md#coordinator-browser-check) [Gate tests](../../backend/tests/test_prepare_gate.py) · [Defects](DEFECT_REGISTER.md) |
 | UC-6 Request access · PP-4 · R04/R07/R08/R29 · TRE-09/10 · S-07/S-08 | Passed locally for core flow | `S2-IT-06/07`, DAR-detail tests and browser creation/submission passed. Backend persists optional download intent. [Sprint 2 tests](../../backend/tests/test_sprint2_governance.py) · [DAR tests](../../backend/tests/test_dar_details.py) |
-| UC-7 Review request · PP-4 · R08/R20/R29 · TRE-11/18 · S-09 | Partially verified | `S2-IT-02/08/09`, `S2-SEC-01/03`, and browser approval and grant passed. Frontend download-intent display and deployed delivery or assignment policy remain open. [Defects](DEFECT_REGISTER.md) |
+| UC-7 Review request · PP-4 · R08/R20/R29 · TRE-11/18 · S-09 | Partially verified | S2-SEC-03 passed locally on `e6eb1b1`. The admin exception keeps S2-SEC-01 partial. Earlier browser approval and grant passed. Frontend download-intent display and deployed delivery or assignment policy remain open. [Original case verdicts](ORIGINAL_TEST_PLAN_EXECUTION_MATRIX.md) [Defects](DEFECT_REGISTER.md) |
 | UC-8 Explore · PP-1 · R09–R13 · TRE-12/19 · S-10 | Passed locally for exercised scope | `S3-IT-03/04/05/06`, `S3-SEC-01` and local API tests verify permission, readiness and safe projection. The browser opened authorized results. [Sprint 3 tests](../../backend/tests/test_sprint3_analysis_airlock.py) |
 | UC-9 Create chart · PP-1 · R13/R14 · TRE-13a · S-11 | Passed locally for exercised scope | `S3-UT-05/06`, `S3-IT-07`, `S3-SEC-02`, and the browser bar chart passed. Browser line and visual regression are historical. [Sprint 3 tests](../../backend/tests/test_sprint3_analysis_airlock.py) |
 | UC-10 Download · PP-4 · R15/R16/R30 · TRE-14 · S-12 | Passed locally for exercised scope | `S3-IT-02/08`, `S3-SEC-05`, and receipt tests cover direct and Airlock decisions, revocation, permitted attachments and receipts. The browser verified one authorized direct download. [Sprint 3 tests](../../backend/tests/test_sprint3_analysis_airlock.py) · [Receipt tests](../../backend/tests/test_handoff_alignment.py) |

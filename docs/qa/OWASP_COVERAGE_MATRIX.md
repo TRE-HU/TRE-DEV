@@ -1,6 +1,6 @@
 # OWASP coverage for local TRE QA
 
-December 8, 2026 · `9aeb9b1` · Existing pytest and disposable local probes
+December 8, 2026 · `9aeb9b1` baseline · S2-SEC-03 retest at `e6eb1b1`
 
 The backend hardening suite identifies OWASP Top 10:2025 as its baseline and also uses `API4` for resource limits. This report maps the exercised controls to that baseline. [Backend hardening tests](../../backend/tests/test_security_hardening.py) · [OWASP Top 10:2025](https://top10.owasp.org/2025/) · [OWASP API Security Top 10:2023](https://api-security.owasp.org/editions/2023/en/0x11-t10/)
 
@@ -18,7 +18,7 @@ The backend hardening suite identifies OWASP Top 10:2025 as its baseline and als
 | A08 Software or Data Integrity Failures | S2-SEC-02; S3-SEC-02 |
 | A09 Security Logging and Alerting Failures | S2-SEC-03 |
 
-The assignment evidence covers these exact 12 cases. The local closeout verified S2-SEC-02. A03 has partial evidence covering backend advisory findings and frontend lockfile scan and SBOM evidence. Its required CI gate remains unmet. The tables that follow preserve the earlier local baseline scope and classifications. A10 and API4 were supplemental to the original assignment inventory. [Original plan](TRE_Team_TestPlan.pdf) · [Current per-case security results](SECURITY_TOOLING_RESULTS.md#all-12-original-security-cases)
+The assignment evidence covers these exact 12 cases. The local closeout verified S2-SEC-02. On `e6eb1b1`, S2-SEC-03 passed its rejected-review audit assertions. A03 has partial evidence covering backend advisory findings and frontend lockfile scan and SBOM evidence. Its required CI gate remains unmet. The tables that follow preserve the earlier local baseline scope and classifications. A10 and API4 were supplemental to the original assignment inventory. [Original plan](TRE_Team_TestPlan.pdf) · [Current per-case security results](SECURITY_TOOLING_RESULTS.md#all-12-original-security-cases)
 
 ## Project security requirements
 
@@ -38,7 +38,7 @@ The assignment evidence covers these exact 12 cases. The local closeout verified
 | Identifier values rejected before external translation · UC-3/4/5 · R06/R21 | Passed locally | Proxy returns 422 and the mocked upstream remains uncalled for the identifier value. Valid non-identifier text is accepted in the same test. [Translation tests](../../backend/tests/test_answer_translations.py) |
 | Identifier exclusion from audit · R21/R28 | Passed for the tested translation path | Scoped audit response excludes the submitted identifier value. This evidence covers the tested rejection, with other event payloads outside that assertion. [Translation tests](../../backend/tests/test_answer_translations.py) |
 | Unauthorized downloads and governed export · UC-10 · R15/R16/R30 · S3-IT-08, S3-SEC-05 | Passed locally | No cross-project download, grant required, export approval and denied/revoked replay rejected. Authorized browser download and server receipt verification passed. [Sprint 3](../../backend/tests/test_sprint3_analysis_airlock.py) · [Airlock edge cases](../../backend/tests/test_coverage_and_edge_cases.py) · [Results](QA_TEST_RESULTS.md) |
-| Audit integrity · R21/R28–R30 · S1-UT-05/06, S2-SEC-03 | Partially verified | Actor validation, persisted events, scoped histories, receipt access and verification passed. Independent append-only/tamper evidence, retention and alert delivery remain open. [Sprint 1](../../backend/tests/test_sprint1_intake.py) · [Sprint 2](../../backend/tests/test_sprint2_governance.py) · [Handoff tests](../../backend/tests/test_handoff_alignment.py) · [Audit requirements](../frontend/AUDIT_AND_PROVENANCE.md) |
+| Audit integrity · R21/R28–R30 · S1-UT-05/06, S2-SEC-03 | Partially verified | Actor validation, persisted events, scoped histories, receipt access and verification passed. The `e6eb1b1` regression also verified persisted audit for rejected review with the request unchanged. Independent append-only/tamper evidence, retention and alert delivery remain open. [Rejected review test](../../backend/tests/test_review_audit.py#L41) [Sprint 1](../../backend/tests/test_sprint1_intake.py) · [Sprint 2](../../backend/tests/test_sprint2_governance.py) · [Handoff tests](../../backend/tests/test_handoff_alignment.py) · [Audit requirements](../frontend/AUDIT_AND_PROVENANCE.md) |
 | Production safeguards · R03/R21 · QA-23 | Passed locally for asserted guards | Startup rejected the development auth stub, default JWT secret and wildcard CORS. HSTS header checked. Supplemental probe rejected HTTP translation configuration. SPA CSP and asset isolation passed. Deployed config and TLS are blocked. [Hardening](../../backend/tests/test_security_hardening.py) · [SPA tests](../../backend/tests/test_spa_serving.py) · [Results](QA_TEST_RESULTS.md) |
 
 ## OWASP category reconciliation

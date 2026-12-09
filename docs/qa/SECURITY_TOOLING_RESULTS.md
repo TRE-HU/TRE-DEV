@@ -1,6 +1,6 @@
 # Assignment 3 security execution and tooling
 
-December 8, 2026 · application revision `9aeb9b195633f94b1e97995aeb8949a6916c4b24`
+December 8, 2026 · scan and CI baseline `9aeb9b195633f94b1e97995aeb8949a6916c4b24` · S2-SEC-03 retest `e6eb1b183c8422a96e6ead0c12876a31904c4b8c`
 
 ## Scans, artifacts, and CI
 
@@ -62,7 +62,7 @@ For `PYSEC-2026-176`, the archived scan reported both `2.12.1` and `2.13.0`. The
 
 ## All 12 original security cases
 
-The category names and IDs follow the original §6.2. Supplemental A10 and API4 checks remain in the [baseline OWASP matrix](OWASP_COVERAGE_MATRIX.md). [Original test plan](TRE_Team_TestPlan.pdf) · [Assertions and exact sources](ORIGINAL_TEST_PLAN_EXECUTION_MATRIX.md)
+The category names and IDs follow the original §6.2. The S2-SEC-03 retest is the only status change. The scan and CI sections retain the archived results. Supplemental A10 and API4 checks remain in the [baseline OWASP matrix](OWASP_COVERAGE_MATRIX.md). [Original test plan](TRE_Team_TestPlan.pdf) · [Assertions and exact sources](ORIGINAL_TEST_PLAN_EXECUTION_MATRIX.md)
 
 | Case | Original category | Status | Evidence and gap |
 |---|---|---|---|
@@ -71,7 +71,7 @@ The category names and IDs follow the original §6.2. Supplemental A10 and API4 
 | S1-SEC-03 | A05 Injection | Partial | API filename sanitization, audit read and safe JSON error passed. Required CI SAST and browser rendering evidence remain open. |
 | S2-SEC-01 | A01 Broken Access Control | Partial | Own and other researcher review requests returned 403, with an unchanged request and no decision audit or notification. Custodian-only wording still requires an admin-exception disposition. |
 | S2-SEC-02 | A08 Software or Data Integrity Failures | Passed locally | Stored object IDs and the current identifier classification prevailed. The raw bytes and checksum were preserved, and only the de-identified analysis view was published. |
-| S2-SEC-03 | A09 Security Logging and Alerting Failures | Failed | Submission and both review outcomes audited. A separate local probe observed 403, an unchanged request and no added event after rejected review. [Probe evidence](evidence/ASSIGNMENT3_EXECUTION.md#confirmed-differences-from-the-original-plan) |
+| S2-SEC-03 | A09 Security Logging and Alerting Failures | Passed locally | Normal submission and review decisions were audited. On `e6eb1b1`, three rejected attempts returned 403 and persisted actor, request target, attempted action, denied outcome and timestamp. The request remained unchanged and no decision event was added by the rejected attempts. Independent audit integrity, retention and alert delivery remain open. [Regression assertion](../../backend/tests/test_review_audit.py#L41) · [Targeted retest evidence](evidence/ASSIGNMENT3_EXECUTION.md#ade-fix-retest) |
 | S2-SEC-04 | A04 Cryptographic Failures | Blocked | Local startup safeguards cover selected config cases. Approved staging TLS and credential-hygiene checks remain unavailable. |
 | S3-SEC-01 | A01 Broken Access Control | Passed locally | Local list, stored view reads and creation in a separate scope returned error-only 403/404. Only the authorized view persisted. [Probe evidence](evidence/ASSIGNMENT3_EXECUTION.md#cross-project-explore-scope) |
 | S3-SEC-02 | A08 Software or Data Integrity Failures | Passed locally | Unselected chart axes and a wrong-project view were rejected. Only authorized chart specs persisted. |
