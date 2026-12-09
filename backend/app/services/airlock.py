@@ -36,6 +36,9 @@ from app.services.notifications import AsyncNotificationService, NotificationDis
 from app.services.storage import ObjectStorage, compute_sha256
 
 
+EXPORT_PREVIEW_ROWS = 20
+
+
 @dataclass(frozen=True)
 class DownloadPayload:
     file_name: str
@@ -241,6 +244,68 @@ class OutboundAirlockService:
             stmt = stmt.where(OutboundAirlockRequest.status == status)
         stmt = stmt.order_by(desc(OutboundAirlockRequest.created_at))
         return list(db.scalars(stmt).all())
+
+    def preview_outbound_export(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        export_id: str,
+        *,
+        limit: int = EXPORT_PREVIEW_ROWS,
+    ) -> dict:
+        """Custodian/Admin sees what a pending export would release (columns, row count, first rows)."""
+        require_roles(principal, {UserRole.CUSTODIAN, UserRole.ADMIN})
+
+        export_req = db.get(OutboundAirlockRequest, export_id)
+        if export_req is None:
+            raise NotFoundError(f"OutboundAirlockRequest '{export_id}' not found")
+        if export_req.status != OutboundAirlockStatus.PENDING.value:
+            raise StateConflictError(f"Only pending exports can be previewed (this one is {export_req.status})")
+
+        ds = db.get(Dataset, export_req.dataset_id)
+        if ds is None or ds.status != DatasetStatus.ANALYSIS_READY.value or not ds.analysis_object_id:
+            raise StateConflictError("Analysis object unavailable: dataset is not AnalysisReady (it may need re-processing)")
+
+        reader = csv.DictReader(io.StringIO(self.storage.get(ds.analysis_object_id).decode("utf-8-sig")))
+        rows = list(reader)
+        columns = list(reader.fieldnames or [])
+        if export_req.view_id:
+            view = db.get(AnalysisView, export_req.view_id)
+            assert view is not None
+            columns = json.loads(view.selected_columns_json)
+            raw_clauses = json.loads(view.row_filters_json)
+            clauses = [FilterClause(field=c["field"], op=c["op"], value=c.get("value")) for c in raw_clauses]
+            rows = apply_row_filters(rows, clauses, logic=view.filter_logic)
+
+        sample = [{c: r.get(c, "") for c in columns} for r in rows[:limit]]
+        AuditService.record(
+            db,
+            action="airlock_export_previewed",
+            actor_id=principal.user_id,
+            actor_role=principal.role.value,
+            resource_type="outbound_airlock",
+            resource_id=export_req.export_id,
+            details={
+                "project_id": export_req.project_id,
+                "dataset_id": export_req.dataset_id,
+                "rows_shown": len(sample),
+                "total_rows": len(rows),
+            },
+        )
+        db.commit()
+        return {
+            "export_id": export_req.export_id,
+            "project_id": export_req.project_id,
+            "dataset_id": export_req.dataset_id,
+            "view_id": export_req.view_id,
+            "export_format": export_req.export_format,
+            "columns": columns,
+            "total_rows": len(rows),
+            "min_cohort_size": ds.min_cohort_size,
+            "below_min_cohort": 0 < len(rows) < ds.min_cohort_size,
+            "rows_shown": len(sample),
+            "rows": sample,
+        }
 
     def review_outbound_export(
         self,

@@ -41,3 +41,19 @@ class OutboundAirlockOut(BaseModel):
 class OutboundAirlockReviewOut(BaseModel):
     export_request: OutboundAirlockOut
     notification: NotificationOut
+
+
+class OutboundAirlockPreviewOut(BaseModel):
+    """What a pending export would release. Only the first rows are shown."""
+
+    export_id: str
+    project_id: str
+    dataset_id: str
+    view_id: str | None = None
+    export_format: str
+    columns: list[str]
+    total_rows: int
+    min_cohort_size: int
+    below_min_cohort: bool
+    rows_shown: int
+    rows: list[dict[str, str]]
