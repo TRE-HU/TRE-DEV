@@ -1,0 +1,23 @@
+# Gitleaks configuration: default rules, plus allowlist for known non-secrets.
+title = "Global Health TRE"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public development defaults, test fixtures and generated evidence"
+regexes = [
+  # Development-only JWT secret; production startup refuses it (app/core/config.py)
+  '''tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b''',
+  # Test-only secret used by the pytest fixtures
+  '''test-only-jwt-secret-key-32-bytes-minimum!''',
+  # Idempotency-Key header value in an upload retry test (a request ID, not a credential)
+  '''assignment3-synthetic''',
+  # Fake CSRF cookie value used by the Playwright e2e fixture
+  '''synthetic-e2e-verification''',
+]
+paths = [
+  # Lockfile integrity hashes and generated QA evidence are not credentials
+  '''frontend/package-lock\.json''',
+  '''docs/qa/evidence/.*''',
+]

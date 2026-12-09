@@ -44,3 +44,6 @@ User Persona Worksheet  - TRE Team.pdf
 **/.terraform/
 **/*.tfstate
 **/*.tfstate.*
+# Python bytecode
+__pycache__/
+*.pyc
