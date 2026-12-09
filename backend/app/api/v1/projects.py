@@ -5,10 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_notification_service
+from app.api.deps import get_app_settings, get_current_user, get_notification_service
+from app.core.config import Settings
 from app.core.database import get_db
 from app.core.security import AuthenticatedPrincipal
 from app.schemas.governance import (
+    DataUseAcceptance,
+    DataUseAgreementOut,
     ProjectCreate,
     ProjectMemberCreate,
     ProjectMemberOut,
@@ -89,3 +92,38 @@ def list_transfer_receipts(
     svc = GovernanceService(notifications=notifs)
     receipts = svc.list_transfer_receipts(db, principal, project_id)
     return [TransferReceiptOut.model_validate(r) for r in receipts]
+
+
+@router.get(
+    "/{project_id}/datasets/{dataset_id}/data-use-agreement",
+    response_model=DataUseAgreementOut,
+    summary="Data-use terms for a project's approved dataset, and whether you have accepted them",
+)
+def get_data_use_agreement(
+    project_id: str,
+    dataset_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> DataUseAgreementOut:
+    status = GovernanceService().data_use_status(db, principal, project_id, dataset_id, settings)
+    return DataUseAgreementOut(**status)
+
+
+@router.post(
+    "/{project_id}/datasets/{dataset_id}/data-use-agreement",
+    response_model=DataUseAgreementOut,
+    summary="Accept the current data-use terms (409 if the terms version has changed)",
+)
+def accept_data_use_agreement(
+    project_id: str,
+    dataset_id: str,
+    body: DataUseAcceptance,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+) -> DataUseAgreementOut:
+    status = GovernanceService().accept_data_use(
+        db, principal, project_id, dataset_id, body.terms_version, settings
+    )
+    return DataUseAgreementOut(**status)

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from typing import Any
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings
 from app.core.exceptions import (
     DomainValidationError,
     ForbiddenError,
@@ -17,6 +20,7 @@ from app.core.security import AuthenticatedPrincipal, require_roles
 from app.models.entities import (
     AccessRequest,
     AccessRequestStatus,
+    AuditRecord,
     Dataset,
     DatasetStatus,
     NotificationRecord,
@@ -572,6 +576,101 @@ class GovernanceService:
             db.refresh(receipt)
         db.refresh(notif)
         return req, receipt, notif
+
+    # ---------- Data-use agreement (accepted once per user, project, dataset and terms version) ----------
+
+    @staticmethod
+    def _data_use_acceptance(
+        db: Session, user_id: str, project_id: str, dataset_id: str, version: str
+    ) -> AuditRecord | None:
+        rows = db.scalars(
+            select(AuditRecord)
+            .where(
+                AuditRecord.action == "data_use_accepted",
+                AuditRecord.actor_id == user_id,
+                AuditRecord.resource_type == "dataset",
+                AuditRecord.resource_id == dataset_id,
+            )
+            .order_by(desc(AuditRecord.at))
+        ).all()
+        for row in rows:
+            details = json.loads(row.details_json or "{}")
+            if details.get("project_id") == project_id and details.get("terms_version") == version:
+                return row
+        return None
+
+    def data_use_status(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        settings: Settings,
+    ) -> dict[str, Any]:
+        """The current terms and whether this user has accepted them for this project and dataset."""
+        self.assert_project_data_access(db, principal, project_id)
+        accepted = self._data_use_acceptance(
+            db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version
+        )
+        return {
+            "project_id": project_id,
+            "dataset_id": dataset_id,
+            "required": settings.require_data_use_agreement,
+            "terms_version": settings.data_use_terms_version,
+            "terms": settings.data_use_terms_text,
+            "accepted": accepted is not None,
+            "accepted_at": accepted.at if accepted is not None else None,
+        }
+
+    def accept_data_use(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        terms_version: str,
+        settings: Settings,
+    ) -> dict[str, Any]:
+        """Record that this user accepts the current terms (once; repeating it changes nothing)."""
+        self.assert_project_data_access(db, principal, project_id)
+        if self.get_approved_request(db, project_id=project_id, dataset_id=dataset_id) is None:
+            raise ForbiddenError("Data-use terms can only be accepted for a dataset your project is approved to use")
+        if (terms_version or "").strip() != settings.data_use_terms_version:
+            raise StateConflictError(
+                f"The data-use terms have changed (current version {settings.data_use_terms_version}); "
+                "read the current terms and accept them again"
+            )
+        if self._data_use_acceptance(db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version) is None:
+            AuditService.record(
+                db,
+                action="data_use_accepted",
+                actor_id=principal.user_id,
+                actor_role=principal.role.value,
+                resource_type="dataset",
+                resource_id=dataset_id,
+                details={"project_id": project_id, "terms_version": settings.data_use_terms_version},
+            )
+            db.commit()
+        return self.data_use_status(db, principal, project_id, dataset_id, settings)
+
+    def assert_data_use_accepted(
+        self,
+        db: Session,
+        principal: AuthenticatedPrincipal,
+        project_id: str,
+        dataset_id: str,
+        settings: Settings,
+    ) -> None:
+        """When the agreement is switched on, Explore, charts, downloads and exports need accepted terms."""
+        if not settings.require_data_use_agreement:
+            return
+        if self._data_use_acceptance(
+            db, principal.user_id, project_id, dataset_id, settings.data_use_terms_version
+        ) is None:
+            raise ForbiddenError(
+                "Accept the data-use terms for this project and dataset before using the data "
+                f"(version {settings.data_use_terms_version})"
+            )
 
     def get_approved_request(
         self,
