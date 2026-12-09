@@ -477,7 +477,7 @@ export function ReviewRequest() {
           <h3>Recorded decision</h3><dl className="account-summary">
             {item.decidedAt && <div><dt>Decided at</dt><dd>{item.decidedAt}</dd></div>}
             {item.decidedBy && <div><dt>Decision actor</dt><dd>{item.decidedBy}</dd></div>}
-            {downloadGrant !== undefined && <div><dt>Custodian download decision</dt><dd>{downloadGrant ? 'Approved' : 'Not granted'}</dd></div>}
+            {downloadGrant !== undefined && <div><dt>Download grant</dt><dd>{downloadGrant ? 'Approved' : 'Not granted'}</dd></div>}
             {item.decisionAuditReference && <div><dt>Decision audit reference</dt><dd><AuditReference reference={item.decisionAuditReference} /></dd></div>}
             {item.visibleReason && <div><dt>Denial reason</dt><dd>{item.visibleReason}</dd></div>}
           </dl>
