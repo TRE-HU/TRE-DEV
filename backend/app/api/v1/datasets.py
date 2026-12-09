@@ -119,17 +119,30 @@ def _serialize_dataset_detail(ds: Dataset, principal: AuthenticatedPrincipal) ->
     )
 
 
+UPLOAD_RESPONSES: dict[int | str, dict[str, str]] = {
+    409: {
+        "description": (
+            "Idempotency-Key conflict: the key was already used by another user's upload. "
+            "The same user (or an admin) sending a key again gets the original dataset back with 201."
+        )
+    },
+    413: {"description": "File is larger than the upload limit (10 MB by default)."},
+}
+
+
 @router.post(
     "/datasets/upload",
     response_model=DatasetDetailOut,
     status_code=201,
     summary="UC-1/UC-2 Inbound Airlock upload (Soft WORM putNew + automatic Check)",
+    responses=UPLOAD_RESPONSES,
 )
 @router.post(
     "/airlock/inbound/upload",
     response_model=DatasetDetailOut,
     status_code=201,
     summary="Alias: Inbound Airlock upload",
+    responses=UPLOAD_RESPONSES,
 )
 async def upload_dataset(
     file: UploadFile = File(...),
