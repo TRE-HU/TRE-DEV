@@ -339,7 +339,7 @@ export function Requests() {
         <table className="list-table"><thead><tr><th>Dataset</th><th>Purpose</th><th>Expected benefit</th><th>Status</th><th>Submitted</th><th>Decision</th></tr></thead>
           <tbody>{resource.data.requests.map(request => <tr key={request.requestId}>
             <td><Link to={datasetUrl(projectId, request.datasetId)}>{resource.data?.catalogue.find(item => item.datasetId === request.datasetId)?.title ?? 'Dataset details'}</Link></td>
-            <td>{request.purpose}</td><td>{request.benefit}</td><td><Status value={request.status} /></td><td>{request.submittedAt ?? '—'}</td>
+            <td>{request.purpose}</td><td>{request.benefit}</td><td><Status value={request.status} />{request.approvedUntil && <small> until {request.approvedUntil}</small>}{request.accessExpired && <> <span className="badge expired">Expired</span></>}</td><td>{request.submittedAt ?? '—'}</td>
             <td>{request.visibleReason ?? request.decidedAt ?? '—'}{request.visibleReason && request.decidedAt && <small>{request.decidedAt}</small>}</td>
           </tr>)}</tbody></table></div> : <State>No access requests for this project.</State>}
     </section>

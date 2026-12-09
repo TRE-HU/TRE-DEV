@@ -171,6 +171,10 @@ test('project views paginate existing AnalysisView, render complete-view charts 
   await page.route(api + '/audit-receipts/aud-dl-1', route => route.fulfill({
     json: { reference: 'aud-dl-1', status: 'Confirmed', at },
   }))
+  await page.route(api + '/projects/p/datasets/d/data-use-agreement', route => route.fulfill({
+    json: { project_id: 'p', dataset_id: 'd', required: false, terms_version: '2026-12', terms: 'Terms', accepted: false, accepted_at: null },
+  }))
+  await page.route(/\/api\/v1\/airlock\/exports\?/, route => route.fulfill({ json: [] }))
   await page.goto(origin + '/projects/p/datasets/d/analysis')
   await expect(page.getByRole('table', { name: 'Analysis results' })).toContainText('25.5')
   await page.getByRole('button', { name: 'Next' }).click()
@@ -208,6 +212,7 @@ test('custodian sees requester identity, sends review decision and separately gr
   await page.route(api + '/datasets', route => route.fulfill({ json: [dataset] }))
   await page.route(api + '/projects/p', route => route.fulfill({ json: project }))
   await page.route(api + '/access-requests', route => route.fulfill({ json: [confirmed ? access : pending] }))
+  await page.route(api + '/access-requests/a', route => route.fulfill({ json: confirmed ? access : pending }))
   await page.route(api + '/custodian/access-requests/a/history?*', route => route.fulfill({
     json: { items: [], total: 0, page: 1, pageSize: 10 },
   }))

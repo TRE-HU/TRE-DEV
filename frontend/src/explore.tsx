@@ -7,6 +7,7 @@ import { validateView } from './api/analysis'
 import { ApiError, type Cell, type Dataset, type Field, type Filter, type Page, type Row, type ViewInput } from './api/types'
 import { errorMessage, PageTitle, Pager, State, Status, useResource } from './ui'
 import { ChartWorkspace } from './charts'
+import { DataUseGate, useDataUse } from './data-use'
 
 export function Analysis() {
   const scope = useScope()
@@ -15,6 +16,13 @@ export function Analysis() {
   const mode = params.get('tab') === 'charts' ? 'charts' : 'explore'
   const path = datasetUrl(scope.projectId, scope.datasetId)
   const I = mode === 'charts' ? BarChart3 : Table2
+  const dataUse = useDataUse(scope.projectId, scope.datasetId, !!scope.data && canExplore(scope.data))
+  if (dataUse.needed || (dataUse.resource.pending && !dataUse.resource.data && !!scope.data && canExplore(scope.data) && !!api.dataUse)) {
+    return <section className="workspace analysis-workspace" data-screen="S-10d">
+      <PageTitle title="Explore dataset" icon={<I size={21} />} />
+      <DataUseGate project={scope.projectId} dataset={scope.datasetId} resource={dataUse.resource} />
+    </section>
+  }
   return <section className="workspace analysis-workspace" data-screen={mode === 'charts' ? 'S-11' : 'S-10'}>
     <PageTitle title={mode === 'charts' ? 'Create chart' : 'Explore dataset'} icon={<I size={21} />}>
       {scope.data && canExplore(scope.data) && <><Link className="button" to={path + '/download'}><Download size={15} /> Governed download</Link>
