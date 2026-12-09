@@ -12,6 +12,7 @@ from app.core.security import AuthenticatedPrincipal
 from app.schemas.airlock import (
     OutboundAirlockCreate,
     OutboundAirlockOut,
+    OutboundAirlockPreviewOut,
     OutboundAirlockReview,
     OutboundAirlockReviewOut,
 )
@@ -94,6 +95,21 @@ def list_outbound_exports(
     svc = OutboundAirlockService(storage=storage, settings=settings)
     recs = svc.list_outbound_exports(db, principal, project_id=project_id, status=status)
     return [OutboundAirlockOut.model_validate(r) for r in recs]
+
+
+@router.get(
+    "/airlock/exports/{export_id}/preview",
+    response_model=OutboundAirlockPreviewOut,
+    summary="UC-10 Custodian preview of a pending export: columns, row count and the first 20 rows",
+)
+def preview_outbound_export(
+    export_id: str,
+    principal: AuthenticatedPrincipal = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: ObjectStorage = Depends(get_storage),
+) -> OutboundAirlockPreviewOut:
+    svc = OutboundAirlockService(storage=storage)
+    return OutboundAirlockPreviewOut(**svc.preview_outbound_export(db, principal, export_id))
 
 
 @router.post(
