@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
@@ -245,6 +247,7 @@ class GovernanceService:
                 )
             ).all()
         )
+        approved = [r for r in approved if not r.access_expired]
         if not approved:
             return
 
@@ -310,18 +313,26 @@ class GovernanceService:
             )
             raise
 
-        existing_open = db.scalar(
-            select(AccessRequest).where(
-                AccessRequest.project_id == project_id,
-                AccessRequest.dataset_id == dataset_id,
-                AccessRequest.status.in_(
-                    [
-                        AccessRequestStatus.SUBMITTED.value,
-                        AccessRequestStatus.IN_REVIEW.value,
-                        AccessRequestStatus.APPROVED.value,
-                    ]
-                ),
-            )
+        # An expired approval no longer counts as open, so the researcher can ask again
+        existing_open = next(
+            (
+                r
+                for r in db.scalars(
+                    select(AccessRequest).where(
+                        AccessRequest.project_id == project_id,
+                        AccessRequest.dataset_id == dataset_id,
+                        AccessRequest.status.in_(
+                            [
+                                AccessRequestStatus.SUBMITTED.value,
+                                AccessRequestStatus.IN_REVIEW.value,
+                                AccessRequestStatus.APPROVED.value,
+                            ]
+                        ),
+                    )
+                ).all()
+                if not r.access_expired
+            ),
+            None,
         )
         if existing_open is not None:
             raise StateConflictError(
@@ -461,6 +472,7 @@ class GovernanceService:
         decision: str,
         reason: str | None = None,
         download_allowed: bool = False,
+        approved_until: date | None = None,
     ) -> tuple[AccessRequest, TransferReceipt | None, NotificationRecord]:
         """UC-7 Custodian approve/deny/revoke with Transfer Receipt on approval + async Notification."""
         # A01:2025 — strictly Custodian or Admin; researchers can NEVER approve their own request
@@ -480,6 +492,12 @@ class GovernanceService:
                 db.commit()
             raise
 
+        if approved_until is not None:
+            if new_status != AccessRequestStatus.APPROVED:
+                raise DomainValidationError("approved_until can only be set when approving a request")
+            if approved_until < utcnow().date():
+                raise DomainValidationError("approved_until cannot be in the past")
+
         if new_status in {AccessRequestStatus.APPROVED, AccessRequestStatus.DENIED}:
             if req.status not in {AccessRequestStatus.SUBMITTED.value, AccessRequestStatus.IN_REVIEW.value}:
                 raise StateConflictError(f"AccessRequest is already finalized with status '{req.status}'")
@@ -492,6 +510,8 @@ class GovernanceService:
         req.decision_reason = clean_reason
         req.decided_at = utcnow()
         req.download_allowed = bool(download_allowed) if new_status == AccessRequestStatus.APPROVED else False
+        if new_status == AccessRequestStatus.APPROVED:
+            req.approved_until = approved_until
 
         receipt: TransferReceipt | None = None
         if new_status == AccessRequestStatus.APPROVED:
@@ -532,6 +552,7 @@ class GovernanceService:
                 "dataset_id": req.dataset_id,
                 "requester_id": req.requester_id,
                 "download_allowed": req.download_allowed,
+                "approved_until": req.approved_until.isoformat() if req.approved_until else None,
                 "reason": clean_reason,
                 "transfer_receipt_id": receipt.receipt_id if receipt else None,
             },
@@ -539,6 +560,8 @@ class GovernanceService:
 
         # Async notification (A7 fork/join, TRE-18)
         msg = f"Access request {req.request_id} for dataset {req.dataset_id} was {new_status.value}."
+        if new_status == AccessRequestStatus.APPROVED and req.approved_until:
+            msg += f" Access ends after {req.approved_until.isoformat()} (UTC)."
         if clean_reason:
             msg += f" Note: {clean_reason}"
         notif = self.notifications.notify(db, req.requester_id, action_name, msg)
@@ -557,7 +580,11 @@ class GovernanceService:
         project_id: str,
         dataset_id: str,
     ) -> AccessRequest | None:
-        """Return latest Approved AccessRequest for (project_id, dataset_id), or None."""
+        """Return the latest unexpired Approved AccessRequest for (project_id, dataset_id), or None.
+
+        An approval past its approved_until date counts as no approval, so Explore, charts, the
+        dictionary and downloads are refused exactly as if access had never been granted.
+        """
         stmt = (
             select(AccessRequest)
             .where(
@@ -567,7 +594,7 @@ class GovernanceService:
             )
             .order_by(desc(AccessRequest.decided_at))
         )
-        return db.scalar(stmt)
+        return next((r for r in db.scalars(stmt).all() if not r.access_expired), None)
 
     def list_transfer_receipts(
         self, db: Session, principal: AuthenticatedPrincipal, project_id: str
