@@ -63,6 +63,106 @@ jobs:
           npm run build
           npm run test:production
 
+  security-dependencies:
+    name: "Security: Dependency Audit & SBOM"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Backend SCA (OSV) - fail on High/Critical (S3-SEC-04)
+        run: |
+          mkdir -p security-reports
+          pip-audit -r backend/requirements.txt --vulnerability-service osv --format json \
+            --output security-reports/pip-audit.json || true
+          python scripts/ci/sca_gate.py security-reports/pip-audit.json .security/sca-allowlist.json
+      - name: Frontend SCA - fail on High/Critical (S3-SEC-04)
+        working-directory: frontend
+        run: |
+          npm audit --json > ../security-reports/npm-audit.json || true
+          npm audit --audit-level=high
+      - name: Generate CycloneDX SBOMs
+        if: always()
+        run: |
+          pip-audit -r backend/requirements.txt --format cyclonedx-json \
+            --output security-reports/sbom-backend.cdx.json || true
+          cd frontend
+          npm pkg set version=0.0.0
+          npm sbom --package-lock-only --sbom-format cyclonedx > ../security-reports/sbom-frontend.cdx.json || true
+      - name: Keep reports as artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-dependency-reports
+          path: security-reports/
+          retention-days: 30
+
+  security-sast:
+    name: "Security: Static Analysis (Semgrep)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Semgrep
+        run: pip install semgrep
+      - name: Semgrep SAST - fail on ERROR-severity findings (S1-SEC-03)
+        run: |
+          mkdir -p security-reports
+          semgrep scan --config p/python --config p/typescript --config p/react --metrics off \
+            --sarif --output security-reports/semgrep.sarif backend/app frontend/src
+          python - <<'PY'
+          import json, os
+          runs = json.load(open("security-reports/semgrep.sarif"))["runs"]
+          results = [r for run in runs for r in run.get("results", [])]
+          errors = [r for r in results if r.get("level") == "error"]
+          lines = [f"Semgrep: {len(results)} finding(s), {len(errors)} at ERROR severity."]
+          for r in errors:
+              loc = r["locations"][0]["physicalLocation"]
+              lines.append(f"- {r['ruleId']} at {loc['artifactLocation']['uri']}:{loc['region']['startLine']}")
+          print("\n".join(lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+              fh.write("## Static analysis (S1-SEC-03)\n\n" + "\n".join(lines) + "\n")
+          raise SystemExit(1 if errors else 0)
+          PY
+      - name: Keep report as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-sast-report
+          path: security-reports/
+          retention-days: 30
+
+  security-secrets-manifests:
+    name: "Security: Secrets & Manifests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gitleaks secret scan
+        run: |
+          mkdir -p security-reports
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 dir /repo \
+            --config /repo/.gitleaks.toml --redact --verbose \
+            --report-format sarif --report-path /repo/security-reports/gitleaks.sarif
+      - name: Validate Kubernetes manifests (kubeconform)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary deploy/tre-app.yaml
+      - name: Keep report as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-secrets-report
+          path: security-reports/
+          retention-days: 30
+
   integration-smoke:
     name: Full-Stack Integration & Playwright Adapter Smoke
     needs: [backend-test, frontend-test]
@@ -130,7 +230,7 @@ jobs:
   deploy:
     name: Build Full-Stack Image & Deploy to AWS DEV
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: [backend-test, frontend-test, integration-smoke]
+    needs: [backend-test, frontend-test, integration-smoke, security-dependencies, security-sast, security-secrets-manifests]
     runs-on: ubuntu-latest
     environment:
       name: dev
