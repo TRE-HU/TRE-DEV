@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -315,7 +316,18 @@ class AccessRequest(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.user_id"), nullable=True)
     decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Optional last day of access (inclusive, UTC) set by the custodian on approval; None = no expiry
+    approved_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    @property
+    def access_expired(self) -> bool:
+        """True once an Approved request is past its approved_until date (UTC)."""
+        return (
+            self.status == AccessRequestStatus.APPROVED.value
+            and self.approved_until is not None
+            and utcnow().date() > self.approved_until
+        )
 
 
 class TransferReceipt(Base):

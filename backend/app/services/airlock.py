@@ -52,6 +52,7 @@ def check_download_gate(access_request: AccessRequest | None) -> bool:
         return False
     return (
         access_request.status == AccessRequestStatus.APPROVED.value
+        and not access_request.access_expired
         and bool(access_request.download_allowed)
     )
 
