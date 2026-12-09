@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import atexit
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
-import pytest
+# D05 test isolation: app.core.database builds its default engine at import time, and a TestClient started
+# without the test_env fixture uses it. Point the defaults at a throwaway folder *before* importing the app,
+# so tests never touch the developer's tre_local.db or .tre_vault.
+_DEFAULT_STATE_DIR = tempfile.mkdtemp(prefix="tre-tests-")
+os.environ["TRE_DATABASE_URL"] = f"sqlite:///{_DEFAULT_STATE_DIR}/default.db"
+os.environ["TRE_LOCAL_STORAGE_DIR"] = f"{_DEFAULT_STATE_DIR}/vault"
+atexit.register(shutil.rmtree, _DEFAULT_STATE_DIR, ignore_errors=True)
+
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker

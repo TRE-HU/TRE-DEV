@@ -34,6 +34,8 @@ Modules call each other in process. Kubernetes deploys this one application.
 
 Upload latency: object-storage putNew + one audit insert. Process/de-identify is slower and off the custodian click path. Explore/charts read the analysis object and never rewrite the origin. Scale by replicas of the same image. Cache AnalysisReady until process completes. Chart render is synchronous for MVP size.
 
+*Implementation note (December 2026):* Process/de-identify runs synchronously inside the coordinator's request, after Prepare (screen S-06). That keeps it off the custodian's path as decided above. At the MVP's 10 MB upload limit this finishes within the request; a background job queue is not needed unless file sizes grow.
+
 ## 5. Security consequences
 
 Trust boundaries: user network, TRE application, health-data stores, external partners (see B2).
