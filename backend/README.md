@@ -27,7 +27,9 @@ uvicorn app.main:app --reload --port 8080
 
 Open **http://127.0.0.1:8080/api/docs** for interactive Swagger UI.
 
-## Run with PostgreSQL + MinIO (Docker / AWS EC2)
+## Run with PostgreSQL (Docker / AWS EC2)
+
+Docker Compose and the AWS deploy both use PostgreSQL with the local-disk Soft-WORM vault (`TRE_STORAGE_BACKEND=local`). To use an S3-compatible vault such as MinIO instead, set `TRE_STORAGE_BACKEND=s3` and the `TRE_S3_*` settings.
 
 ```bash
 cd backend

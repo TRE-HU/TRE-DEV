@@ -163,6 +163,7 @@ def review_access_request(
         decision=body.decision,
         reason=body.reason,
         download_allowed=body.download_allowed,
+        approved_until=body.approved_until,
     )
     background_tasks.add_task(
         notifs.send_webhook_best_effort,
