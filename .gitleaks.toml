@@ -11,6 +11,10 @@ regexes = [
   '''tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b''',
   # Test-only secret used by the pytest fixtures
   '''test-only-jwt-secret-key-32-bytes-minimum!''',
+  # Idempotency-Key header value in an upload retry test (a request ID, not a credential)
+  '''assignment3-synthetic''',
+  # Fake CSRF cookie value used by the Playwright e2e fixture
+  '''synthetic-e2e-verification''',
 ]
 paths = [
   # Lockfile integrity hashes and generated QA evidence are not credentials
