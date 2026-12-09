@@ -248,7 +248,7 @@ class AnalysisService:
         dataset_id: str,
     ) -> Dataset:
         # 1. Workspace membership (prevents cross-project IDOR S3-SEC-01)
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
 
         # 2. Approved AccessRequest (S3-UT-01 / S3-IT-04)
         approved = self.governance.get_approved_request(db, project_id=project_id, dataset_id=dataset_id)
@@ -418,7 +418,7 @@ class AnalysisService:
     def list_views(
         self, db: Session, principal: AuthenticatedPrincipal, project_id: str
     ) -> list[AnalysisView]:
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
         stmt = (
             select(AnalysisView)
             .where(AnalysisView.project_id == project_id)
@@ -442,7 +442,7 @@ class AnalysisService:
         if page_size < 1 or page_size > self.settings.max_explore_rows:
             raise DomainValidationError(f"pageSize must be between 1 and {self.settings.max_explore_rows}")
 
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
         view = db.get(AnalysisView, view_id)
         if view is None or view.project_id != project_id:
             raise NotFoundError(f"AnalysisView '{view_id}' not found in project '{project_id}'")
@@ -487,7 +487,7 @@ class AnalysisService:
         title: str = "",
     ) -> tuple[ChartSpec, dict[str, Any]]:
         """UC-9 Create chart bound strictly to the server-side authoritative AnalysisView (A08 S3-SEC-02)."""
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
 
         view = db.get(AnalysisView, view_id)
         if view is None or view.project_id != project_id:
@@ -550,7 +550,7 @@ class AnalysisService:
     def list_charts(
         self, db: Session, principal: AuthenticatedPrincipal, project_id: str, view_id: str
     ) -> list[ChartSpec]:
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
         return list(
             db.scalars(
                 select(ChartSpec)

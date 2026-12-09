@@ -80,7 +80,7 @@ class OutboundAirlockService:
         dataset_id: str,
     ) -> DownloadPayload:
         """Re-verifies membership, active Approved DAR, and download_allowed at request time (S3-SEC-05)."""
-        self.governance.assert_project_member(db, principal, project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, project_id)
 
         ds = db.get(Dataset, dataset_id)
         if ds is None:
@@ -315,7 +315,7 @@ class OutboundAirlockService:
         if export_req is None:
             raise NotFoundError(f"OutboundAirlockRequest '{export_id}' not found")
 
-        self.governance.assert_project_member(db, principal, export_req.project_id, allow_custodian_read=True)
+        self.governance.assert_project_data_access(db, principal, export_req.project_id)
 
         # Re-check BOTH export approval AND underlying project access approval at download time!
         underlying_dar = self.governance.get_approved_request(
