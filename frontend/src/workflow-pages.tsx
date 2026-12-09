@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ClipboardCheck, Database, Upload } from 'lucide-react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useTre } from './app'
-import type { Intake, StructuralReport, UploadInput } from './api/workflows'
-import { ApiError } from './api/types'
+import type { FieldChange, Intake, StructuralReport, UploadInput } from './api/workflows'
+import { ApiError, type Field } from './api/types'
 import { Dictionary } from './catalogue'
 import { ActivityTable, AuditReference, DatasetAuditTabs, ProvenanceDetails } from './activity'
 import { PageTitle, Pager, State, Status, errorMessage, useResource } from './ui'
@@ -322,7 +322,7 @@ function IntakeDetails({ item, step, reload, askQuestions, onQuestionsClosed }: 
     finally { setBusy(false) }
   }
   const checked = item.status === 'Checked'
-  const readyToPrepare = checked && item.localTerms.every(row => row.definition.trim())
+  const readyToPrepare = checked && item.localTerms.every(row => row.definition.trim()) && !(item.fields ?? []).some(needsEnglishLabel)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -378,6 +378,7 @@ function IntakeDetails({ item, step, reload, askQuestions, onQuestionsClosed }: 
     {step === 'prepare' && <section className="operations-preparation" aria-labelledby="preparation-step-heading">
       <h3 id="preparation-step-heading">Preparation and processing</h3>
       {item.localTerms.length > 0 && <ul className="operations-terms">{item.localTerms.map(row => <li key={row.term}>{row.term} · {row.definition || 'Definition required'}</li>)}</ul>}
+      {api.workflows.updateField && !!item.fields?.length && <FieldReview item={item} reload={reload} />}
       {item.prepared && api.workflows.process && checked && <p>The dictionary is prepared. Submit the dataset for server processing before analysis.</p>}
       <div className="actions"><form onSubmit={submit}><button className="primary" disabled={busy || !readyToPrepare}>
         {busy ? 'Submitting…' : api.workflows.process ? item.prepared ? 'Process analysis dataset' : 'Prepare dictionary' : 'Prepare analysis dataset'}</button></form>
@@ -410,6 +411,7 @@ export function ReviewQueue() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('pending')
   const [page, setPage] = useState(1)
+  const showRequested = (resource.data ?? []).some(item => item.downloadRequested !== undefined)
   const matching = (resource.data ?? []).filter(item =>
     (status === 'all' || (status === 'pending' ? ['Submitted', 'InReview'].includes(item.status) : status === item.status))
     && [item.datasetTitle, item.projectTitle, item.requesterName].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
@@ -421,9 +423,9 @@ export function ReviewQueue() {
         <option value="pending">Pending review</option><option value="Approved">Approved</option><option value="Denied">Denied</option><option value="all">All requests</option>
       </select></label><label>Search requests<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>
     </div>{resource.pending || resource.error ? <State loading={resource.pending} error={resource.error} retry={resource.retry} /> :
-      matching.length ? <><div className="table-scroll operations-table" tabIndex={0} role="region" aria-label="Scrollable access requests"><table className="list-table"><thead><tr><th>Dataset</th><th>Project</th><th>Requester</th><th>Status</th></tr></thead><tbody>
+      matching.length ? <><div className="table-scroll operations-table" tabIndex={0} role="region" aria-label="Scrollable access requests"><table className="list-table"><thead><tr><th>Dataset</th><th>Project</th><th>Requester</th>{showRequested && <th>Download requested</th>}<th>Status</th></tr></thead><tbody>
         {matching.slice((activePage - 1) * 10, activePage * 10).map(item => <tr key={item.requestId}><td><Link to={reviewUrl(item.requestId)}>{item.datasetTitle}</Link></td>
-          <td>{item.projectTitle}</td><td>{item.requesterName}</td><td><Status value={item.status} /></td></tr>)}
+          <td>{item.projectTitle}</td><td>{item.requesterName}</td>{showRequested && <td>{item.downloadRequested ? 'Yes' : 'No'}</td>}<td><Status value={item.status} />{item.approvedUntil && <> until {item.approvedUntil}</>}{item.accessExpired && <> <span className="badge expired">Expired</span></>}</td></tr>)}
       </tbody></table></div><Pager total={matching.length} page={activePage} pageSize={10} onPage={setPage} /></> : <State>No matching access requests.</State>}</section>
   </section>
 }
@@ -437,6 +439,7 @@ export function ReviewRequest() {
   const [reason, setReason] = useState('')
   const [allowDownload, setAllowDownload] = useState(false)
   const [missingReason, setMissingReason] = useState(false)
+  const [approvedUntil, setApprovedUntil] = useState('')
   const [showHistory, setShowHistory] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -447,7 +450,7 @@ export function ReviewRequest() {
     setMissingReason(missing)
     if (missing) return
     setError(''); setBusy(true)
-    try { await api.workflows.decide(requestId, decision, decision === 'Denied' ? reason.trim() : undefined, allowDownload); resource.retry() }
+    try { await api.workflows.decide(requestId, decision, decision === 'Denied' ? reason.trim() : undefined, allowDownload, approvedUntil || undefined); resource.retry() }
     catch (error) { setError(errorMessage(error)); onError(error) }
     finally { setBusy(false) }
   }
@@ -464,6 +467,8 @@ export function ReviewRequest() {
           {item.requesterVerification && <div><dt>Institutional verification</dt><dd>{item.requesterVerification}</dd></div>}
           <div><dt>Project access</dt><dd><Status value={item.status} /></dd></div>
           {item.submittedAt && <div><dt>Submitted at</dt><dd>{item.submittedAt}</dd></div>}
+          {item.downloadRequested !== undefined && <div><dt>Researcher asked for download</dt><dd>{item.downloadRequested ? 'Yes' : 'No'}</dd></div>}
+          {item.approvedUntil && <div><dt>Access until</dt><dd>{item.approvedUntil}{item.accessExpired && <> <span className="badge expired">Expired</span></>}</dd></div>}
         </dl>
         <dl className="account-summary operations-request-rationale">
           <div><dt>Research purpose</dt><dd>{item.purpose}</dd></div><div><dt>Expected benefit</dt><dd>{item.benefit}</dd></div>
@@ -486,6 +491,7 @@ export function ReviewRequest() {
         {decision === 'Approved' && api.capabilities?.directDownloadGate && <label className="check">
           <input type="checkbox" checked={allowDownload} onChange={event => setAllowDownload(event.target.checked)} /> Allow governed download
         </label>}
+        {decision === 'Approved' && <label>Access ends on (optional)<input type="date" value={approvedUntil} min={new Date().toLocaleDateString('en-CA')} onChange={event => setApprovedUntil(event.target.value)} /></label>}
         {decision === 'Denied' && <label>Denial reason<textarea value={reason} required aria-invalid={missingReason} aria-describedby={missingReason ? 'denial-reason-error' : undefined} onChange={event => { setReason(event.target.value); setMissingReason(false) }} /></label>}
         {missingReason && <p id="denial-reason-error" className="field-error" role="alert" data-screen="S-09e">Enter a denial reason.</p>}
         {error && <p className="field-error" role="alert">{error}</p>}
@@ -493,5 +499,64 @@ export function ReviewRequest() {
       </form></section>}
     </div>}
     {item && showHistory && <ActivityTable key={requestId + ':' + (item.decidedAt ?? '')} kind="request" id={requestId} />}
+  </section>
+}
+
+
+// S-06: a field needs an accepted English label when its only English text would be a machine suggestion
+// (mirrors needs_required_translation on the server; S2-UT-06, S2-IT-05).
+function hasEnglishLabel(field: Field) {
+  const label = field.label.trim()
+  if (!label || label === field.fieldId) return false
+  return !(field.sourceLabel && label.toLowerCase() === field.sourceLabel.trim().toLowerCase())
+}
+function needsEnglishLabel(field: Field) {
+  return !field.isIdentifier && !!field.suggestedTranslation && !field.translationAccepted && !hasEnglishLabel(field)
+}
+
+function FieldReview({ item, reload }: { item: Intake; reload: () => void }) {
+  const { api, onError } = useTre()
+  const fields = item.fields ?? []
+  const pending = fields.filter(needsEnglishLabel)
+  const [labels, setLabels] = useState<Record<string, string>>({})
+  const [reasons, setReasons] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const ready = item.status === 'AnalysisReady'
+  async function change(field: string, body: FieldChange, done: string) {
+    if (!api.workflows.updateField) return
+    setBusy(field); setError(''); setNotice('')
+    try { await api.workflows.updateField(item.datasetId, field, body); setNotice(done); reload() }
+    catch (error) { setError(errorMessage(error)); onError(error) }
+    finally { setBusy('') }
+  }
+  return <section className="operations-field-review" aria-labelledby="field-review-heading">
+    <h3 id="field-review-heading">Field translations and identifiers</h3>
+    {pending.length > 0 ? <>
+      <p className="scope-note attention" role="status">{pending.length} field(s) need an accepted English label before the dictionary can be prepared.</p>
+      <ul className="operations-terms">{pending.map(field => <li key={field.fieldId}>
+        <strong>{field.fieldId}</strong> · suggested translation: {field.suggestedTranslation}
+        <div className="actions">
+          <button type="button" disabled={!!busy} onClick={() => void change(field.fieldId, { translationAccepted: true }, 'Translation accepted for ' + field.fieldId + '.')}>Accept translation</button>
+        </div>
+        <label>English label for {field.fieldId}<input value={labels[field.fieldId] ?? ''} onChange={event => { const value = event.target.value; setLabels(old => ({ ...old, [field.fieldId]: value })) }} /></label>
+        <div className="actions"><button type="button" disabled={!!busy || !(labels[field.fieldId] ?? '').trim()}
+          onClick={() => void change(field.fieldId, { acceptedTranslation: (labels[field.fieldId] ?? '').trim() }, 'English label saved for ' + field.fieldId + '.')}>Save English label</button></div>
+      </li>)}</ul></> : <p>Every field has an English label.</p>}
+    {ready && <p className="scope-note" role="note">Changing an identifier mark sends this dataset back to Checked, so it must be processed again. If processing fails, the previous analysis copy is kept.</p>}
+    <table className="operations-identifiers"><caption>Identifier marks</caption>
+      <thead><tr><th scope="col">Field</th><th scope="col">Identifier</th><th scope="col">Change</th></tr></thead>
+      <tbody>{fields.map(field => <tr key={field.fieldId}>
+        <td>{field.label || field.fieldId}</td><td>{field.isIdentifier ? 'Yes (dropped before analysis)' : 'No'}</td>
+        <td>{field.isIdentifier ? <>
+          <label>Reason for unmarking {field.fieldId}<input value={reasons[field.fieldId] ?? ''} onChange={event => { const value = event.target.value; setReasons(old => ({ ...old, [field.fieldId]: value })) }} /></label>
+          {(reasons[field.fieldId] ?? '').trim().length > 0 && (reasons[field.fieldId] ?? '').trim().length < 10 && <p className="field-error">The reason needs at least 10 characters.</p>}
+          <button type="button" disabled={!!busy || (reasons[field.fieldId] ?? '').trim().length < 10}
+            onClick={() => void change(field.fieldId, { isIdentifier: false, reason: (reasons[field.fieldId] ?? '').trim() }, field.fieldId + ' is no longer marked as an identifier.' + (ready ? ' Process the dataset again.' : ''))}>Unmark identifier</button></>
+          : <button type="button" disabled={!!busy} onClick={() => void change(field.fieldId, { isIdentifier: true }, field.fieldId + ' is now marked as an identifier.' + (ready ? ' Process the dataset again.' : ''))}>Mark as identifier</button>}</td>
+      </tr>)}</tbody></table>
+    {notice && <p className="scope-note" role="status">{notice}</p>}
+    {error && <p className="field-error" role="alert">{error}</p>}
   </section>
 }

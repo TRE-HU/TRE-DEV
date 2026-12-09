@@ -3,17 +3,20 @@ import { Download, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { datasetUrl, projectUrl, useScope, useTre } from './app'
 import { canRequest } from './catalogue'
+import { ResearcherExports } from './airlock'
 import { ApiError } from './api/types'
 import { AuditReference } from './activity'
 import { errorMessage, PageTitle, State, Status, useResource } from './ui'
 
 export function GovernedDownload() {
   const scope = useScope()
+  const { api } = useTre()
   return <section className="workspace researcher-surface researcher-download" data-screen="S-12">
     <PageTitle title="Governed download" icon={<Download size={21} />} />
     {!scope.data ? <State loading={scope.pending} error={scope.error} retry={scope.retry} /> :
       <DownloadOptions key={scope.projectId + ':' + scope.datasetId} project={scope.projectId} dataset={scope.datasetId} title={scope.data.title}
         mayRequest={canRequest(scope.data)} />}
+    {scope.data && !(import.meta.env.DEV && api.demo) && <ResearcherExports project={scope.projectId} dataset={scope.datasetId} />}
   </section>
 }
 

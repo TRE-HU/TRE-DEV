@@ -8,6 +8,7 @@ import { AccessRequest, Catalogue, DatasetMetadata, DiscoverDatasets, DiscoveryD
 import { Analysis } from './explore'
 import { GovernedDownload } from './download'
 import { accountLabels, AccountLayout, AccountProfile, ApplicationStatus, Registration, VerifyEmail } from './accounts'
+import { ExportQueue } from './airlock'
 import { CoordinatorDatasets, IntakePage, ReviewQueue, ReviewRequest, UploadDataset } from './workflow-pages'
 import { ActivityPage } from './activity'
 import signInNetwork from './sign-in-network.svg'
@@ -15,7 +16,7 @@ import './sign-in.css'
 
 const workflowPages = {
   'S-03': <UploadDataset />, 'S-04': <IntakePage step="check" />, 'S-05': <IntakePage step="terms" />,
-  'S-06': <IntakePage step="prepare" />, 'S-09': <ReviewQueue />, 'S-09b': <ReviewRequest />,
+  'S-06': <IntakePage step="prepare" />, 'S-09': <ReviewQueue />, 'S-09b': <ReviewRequest />, 'S-13': <ExportQueue />,
 }
 
 export const projectUrl = (project: string) => '/projects/' + encodeURIComponent(project)
@@ -290,6 +291,7 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
     { label: 'My datasets', href: '/coordinator/datasets', Icon: Database },
     { label: 'Upload', href: '/coordinator/uploads/new', Icon: Upload },
     { label: 'Review Queue', href: '/custodian/requests', Icon: ListChecks },
+    { label: 'Export Queue', href: '/custodian/exports', Icon: ListChecks },
   ]
   const isActive = (label: string, href: string) => label === 'Charts' || label === 'Explore'
     ? location.pathname === dataset + '/analysis' && label === activeMode
@@ -332,7 +334,7 @@ function Shell({ api, user, signOut, switchPersona, onError, error }: {
       </section>}
     </header>
     <nav className="toolbar" aria-label="Main navigation">
-      {items.filter(item => workspace.navigation.includes(item.label)).map(({ label, href, Icon }) => href
+      {items.filter(item => workspace.navigation.includes(item.label) && (item.label !== 'Export Queue' || !!api.airlock)).map(({ label, href, Icon }) => href
         ? <Link key={label} to={href} aria-current={isActive(label, href) ? 'page' : undefined} onClick={() => setPopup(undefined)}><Icon size={15} />{label}</Link>
         : <span key={label} aria-disabled="true" title={activeProject ? 'Choose a dataset' : 'Choose a project'}><Icon size={15} />{label}</span>)}
     </nav>
