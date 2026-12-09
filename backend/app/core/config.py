@@ -7,6 +7,20 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DEV_JWT_SECRET = "tre-local-dev-jwt-secret-key-do-not-use-in-prod-32b"
 
+# Draft data-use terms shown before a researcher first uses an approved dataset. Change the version
+# whenever the text changes, so everyone accepts the new terms.
+DEFAULT_DATA_USE_TERMS = (
+    "1. I will use this data only for the purpose and benefit stated in my project's approved access request.\n"
+    "2. I will not try to identify, contact or re-identify any person in the data, or link it with other data "
+    "to do so.\n"
+    "3. I will keep the data inside the TRE and take results out only through an approved download or "
+    "airlock export.\n"
+    "4. I will not share the data, my access or my sign-in with anyone outside the approved project.\n"
+    "5. I will report any suspected breach, or any identifying information I find, to the data custodian "
+    "straight away.\n"
+    "6. I understand that my activity is logged and that my access can be revoked."
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -38,6 +52,11 @@ class Settings(BaseSettings):
     # Identity Provider / OIDC
     auth_mode: Literal["dev_stub", "oidc_jwks"] = "dev_stub"
     jwt_secret: str = DEFAULT_DEV_JWT_SECRET
+
+    # Data-use agreement: off until the frontend shows the terms; then set TRE_REQUIRE_DATA_USE_AGREEMENT=true
+    require_data_use_agreement: bool = False
+    data_use_terms_version: str = "2026-12"
+    data_use_terms_text: str = DEFAULT_DATA_USE_TERMS
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 120
     oidc_issuer: str = ""

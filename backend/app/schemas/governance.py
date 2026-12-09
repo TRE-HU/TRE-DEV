@@ -103,3 +103,17 @@ class AccessReviewResponse(BaseModel):
     access_request: AccessRequestOut
     transfer_receipt: TransferReceiptOut | None = None
     notification: NotificationOut
+
+
+class DataUseAgreementOut(BaseModel):
+    project_id: str
+    dataset_id: str
+    required: bool
+    terms_version: str
+    terms: str
+    accepted: bool
+    accepted_at: datetime | None = None
+
+
+class DataUseAcceptance(BaseModel):
+    terms_version: str

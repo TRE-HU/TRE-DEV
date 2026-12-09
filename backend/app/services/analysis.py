@@ -255,6 +255,9 @@ class AnalysisService:
         if approved is None:
             raise ForbiddenError("Explore rejected: no approved AccessRequest for this project and dataset")
 
+        # 2b. Data-use terms accepted, when the agreement is switched on
+        self.governance.assert_data_use_accepted(db, principal, project_id, dataset_id, self.settings)
+
         # 3. Dataset must be AnalysisReady with an analysis_object_id (S3-IT-05)
         ds = db.get(Dataset, dataset_id)
         if ds is None:
